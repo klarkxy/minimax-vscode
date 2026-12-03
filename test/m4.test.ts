@@ -30,7 +30,7 @@ import {
 	migrateVendorPrefixedModelId,
 } from '../src/runtime/legacyModelIds.js';
 import type { ConvertedConversation, MiniMaxMessage } from '../src/types.js';
-import { env, mockConfig, resetMockConfig } from './helpers/vscodeMock.js';
+import { env, mockConfig, mockFolderConfig, resetMockConfig, workspace } from './helpers/vscodeMock.js';
 
 const M4 = 'MiniMax-M4';
 const FLASH = 'MiniMax-M3.1-Flash';
@@ -171,6 +171,28 @@ test('migration: Copilot utility models follow the retired ids', () => {
 	assert.equal(migrateVendorPrefixedModelId('minimax/MiniMax-M3'), undefined);
 	assert.equal(migrateVendorPrefixedModelId('github-copilot/gpt-4'), undefined);
 	assert.equal(migrateVendorPrefixedModelId(undefined), undefined);
+});
+
+test('migration: folder-scoped settings are rewritten through a resource-bound configuration', async () => {
+	// Folder values are invisible to `getConfiguration(section)` without a
+	// resource, and `update(..., WorkspaceFolder)` is rejected without one.
+	workspace.workspaceFolders = [
+		{ uri: { scheme: 'file', path: '/folder-a', fsPath: '/folder-a' }, name: 'folder-a', index: 0 },
+	] as unknown[];
+	mockFolderConfig['minimax.sampling'] = { 'MiniMax-M2.7': { topK: 5 } };
+	mockFolderConfig['minimax.visibleModels'] = ['MiniMax-M2.7'];
+	mockFolderConfig['chat.utilitySmallModel'] = 'minimax/MiniMax-M2.7-highspeed';
+	try {
+		await migrateLegacyModelIds();
+		assert.deepEqual(mockFolderConfig['minimax.sampling'], { [FLASH]: { topK: 5 } });
+		assert.deepEqual(mockFolderConfig['minimax.visibleModels'], [FLASH]);
+		assert.equal(mockFolderConfig['chat.utilitySmallModel'], `minimax/${FLASH}`);
+		// The folder store must not leak into the global store.
+		assert.equal(mockConfig['minimax.sampling'], undefined);
+		assert.equal(mockConfig['chat.utilitySmallModel'], undefined);
+	} finally {
+		workspace.workspaceFolders = undefined;
+	}
 });
 
 test('migration: rewrites user settings and is idempotent', async () => {

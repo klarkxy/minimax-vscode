@@ -101,7 +101,7 @@ Claude Code 会提示一次 `MiniMax-M3.1-Flash` 不在其模型目录中并按 
 
 ## 价格
 
-价格以 **人民币（¥）** 计价。Picker tooltip 按当前 `minimax.apiBaseUrl` 渲染对应表格。最新数据见[定价页](https://platform.minimaxi.com/docs/pricing/overview)。
+价格以 **人民币（¥）** 计价。Picker tooltip 按当前 `minimax.apiBaseUrl` **和** VS Code 显示语言选表：中国站一律显示人民币；国际站在中文界面下同样显示人民币，只有非中文界面才用美元表。最新数据见[定价页](https://platform.minimaxi.com/docs/pricing/overview)。
 
 ### 按量计费（每百万 token）
 

@@ -65,13 +65,11 @@ const VENDOR_PREFIXED_SETTINGS: ReadonlyArray<[section: string, key: string]> = 
 /** Vendor prefix VS Code uses for this provider in `chat.utility*`. */
 const VENDOR_PREFIX = 'minimax/';
 
-/** Every scope a retired id can hide in. Folder scope matters for
- *  multi-root workspaces, where a subfolder's `.vscode/settings.json`
- *  can carry its own `minimax.*` values. */
+/** Scopes readable on a configuration object that carries no resource.
+ *  Folder values need the folder's own URI — see `migrateFolderScopedIds`. */
 const SCOPES = [
 	['globalValue', vscode.ConfigurationTarget.Global],
 	['workspaceValue', vscode.ConfigurationTarget.Workspace],
-	['workspaceFolderValue', vscode.ConfigurationTarget.WorkspaceFolder],
 ] as const;
 
 type ConfigLike = ReturnType<typeof vscode.workspace.getConfiguration>;
@@ -157,6 +155,48 @@ async function writeSetting(
 }
 
 /**
+ * Folder-scoped values only surface on a configuration object that
+ * carries the folder's resource URI, and `update(..., WorkspaceFolder)`
+ * is rejected without one — so every workspace folder gets its own
+ * configuration. Settings declared `"scope": "application"` cannot be
+ * written at folder level at all; for those `workspaceFolderValue` stays
+ * empty and this is a no-op.
+ */
+async function migrateFolderScopedIds(): Promise<void> {
+	const folders = vscode.workspace.workspaceFolders;
+	if (!folders || folders.length === 0) return;
+	for (const folder of folders) {
+		const label = (key: string) => `${key} (folder: ${folder.name})`;
+		const minimaxConfig = vscode.workspace.getConfiguration(CONFIG_SECTION, folder.uri);
+		for (const [key, shape] of MODEL_ID_SETTINGS) {
+			const inspected = minimaxConfig.inspect<unknown>(key) as Record<string, unknown> | undefined;
+			const next = migrateModelIdValue(shape, inspected?.workspaceFolderValue);
+			if (next === undefined) continue;
+			await writeSetting(
+				minimaxConfig,
+				key,
+				next,
+				vscode.ConfigurationTarget.WorkspaceFolder,
+				label(`minimax.${key}`),
+			);
+		}
+		for (const [section, key] of VENDOR_PREFIXED_SETTINGS) {
+			const config = vscode.workspace.getConfiguration(section, folder.uri);
+			const inspected = config.inspect<unknown>(key) as Record<string, unknown> | undefined;
+			const next = migrateVendorPrefixedModelId(inspected?.workspaceFolderValue);
+			if (next === undefined) continue;
+			await writeSetting(
+				config,
+				key,
+				next,
+				vscode.ConfigurationTarget.WorkspaceFolder,
+				label(`${section}.${key}`),
+			);
+		}
+	}
+}
+
+/**
  * Rewrite retired model ids in the user, workspace and folder settings,
  * so a picker selection, sampling override, Claude Code tier or Copilot
  * utility model keeps pointing at the model that replaced it.
@@ -183,4 +223,6 @@ export async function migrateLegacyModelIds(): Promise<void> {
 			await writeSetting(config, key, next, target, `${section}.${key}`);
 		}
 	}
+
+	await migrateFolderScopedIds();
 }

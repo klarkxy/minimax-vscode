@@ -104,7 +104,9 @@ export const mockState = {
 		webviewPanels.length = 0;
 		openExternalCalls.length = 0;
 		registeredCommands.clear();
-		Object.keys(mockConfig).forEach((key) => delete mockConfig[key]);
+		for (const store of [mockConfig, mockWorkspaceConfig, mockFolderConfig]) {
+			Object.keys(store).forEach((key) => delete store[key]);
+		}
 	},
 };
 
@@ -291,16 +293,23 @@ export const ProgressLocation = {
  * to seed what `getConfiguration('minimax').get('apiBaseUrl')` returns.
  */
 export const mockConfig: Record<string, unknown> = {};
+/** Workspace-scoped values, written with `ConfigurationTarget.Workspace`. */
+export const mockWorkspaceConfig: Record<string, unknown> = {};
+/** Folder-scoped values, written with `ConfigurationTarget.WorkspaceFolder`.
+ *  Only readable through `getConfiguration(section, folderUri)`. */
+export const mockFolderConfig: Record<string, unknown> = {};
 
 /** Test-only helper: clear every key previously set on `mockConfig`. */
 export function resetMockConfig(): void {
-	for (const key of Object.keys(mockConfig)) {
-		delete mockConfig[key];
+	for (const store of [mockConfig, mockWorkspaceConfig, mockFolderConfig]) {
+		for (const key of Object.keys(store)) {
+			delete store[key];
+		}
 	}
 }
 
 export const workspace = {
-	getConfiguration: (section: string) => ({
+	getConfiguration: (section: string, resource?: unknown) => ({
 		get: <T>(key: string, defaultValue?: T): T | undefined => {
 			if (key === 'enabled') {
 				return true as unknown as T;
@@ -311,21 +320,42 @@ export const workspace = {
 			}
 			return defaultValue;
 		},
-		// Every seeded value is treated as a user-level (global) value.
-		inspect: <T>(key: string): { key: string; globalValue?: T } => ({
+		// Every seeded value in `mockConfig` is treated as a user-level
+		// (global) value. Folder values only surface when a resource is
+		// passed, matching VS Code: `getConfiguration(section)` without
+		// a resource cannot see `workspaceFolderValue`.
+		inspect: <T>(key: string): {
+			key: string;
+			globalValue?: T;
+			workspaceValue?: T;
+			workspaceFolderValue?: T;
+		} => ({
 			key: `${section}.${key}`,
 			globalValue: mockConfig[`${section}.${key}`] as T | undefined,
+			workspaceValue: mockWorkspaceConfig[`${section}.${key}`] as T | undefined,
+			workspaceFolderValue: resource
+				? (mockFolderConfig[`${section}.${key}`] as T | undefined)
+				: undefined,
 		}),
-		update: async (key: string, value: unknown, _target?: unknown): Promise<void> => {
-			// Mirror the real VS Code behaviour: writes land in
-			// `mockConfig` so subsequent `get()` calls see them. Tests
-			// that need a different behaviour can stub
-			// `vscode.workspace.getConfiguration` locally.
+		update: async (key: string, value: unknown, target?: unknown): Promise<void> => {
+			// Mirror the real VS Code behaviour: writes land in the store
+			// that matches the target so subsequent `inspect()` calls see
+			// them. A folder write without a resource is rejected, like the
+			// real API.
 			const fullKey = `${section}.${key}`;
+			if (target === ConfigurationTarget.WorkspaceFolder && !resource) {
+				throw new Error('Unable to write into folder settings because no resource is provided.');
+			}
+			const store =
+				target === ConfigurationTarget.WorkspaceFolder
+					? mockFolderConfig
+					: target === ConfigurationTarget.Workspace
+						? mockWorkspaceConfig
+						: mockConfig;
 			if (value === undefined) {
-				delete mockConfig[fullKey];
+				delete store[fullKey];
 			} else {
-				mockConfig[fullKey] = value;
+				store[fullKey] = value;
 			}
 		},
 	}),
@@ -335,6 +365,9 @@ export const workspace = {
 	tabGroups: {
 		activeTabGroup: undefined,
 	},
+	/** Mutable so tests can seed a multi-root workspace; the folder-scoped
+	 *  model-id migration iterates this. */
+	workspaceFolders: undefined as unknown[] | undefined,
 	/**
 	 * `workspace.fs` is a thin async filesystem facade in real VS Code.
 	 * Production code only calls `createDirectory` here (for the

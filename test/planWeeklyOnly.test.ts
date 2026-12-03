@@ -95,6 +95,22 @@ test('fetchPlanUsage: falls back to another entry when the 5-hour one has no wee
 	assert.equal(u.weeklyTotal, 5000);
 });
 
+test('fetchPlanUsage: an expiry_time of 0 on the 5-hour entry still falls back', async () => {
+	const result = await fetchPlanUsage({
+		apiKey: 'k',
+		fetchImpl: () =>
+			Promise.resolve(
+				jsonResponse({
+					model_remains: [m4WeeklyOnly, { ...flashBothWindows, expiry_time: 0 }],
+				}),
+			),
+	});
+	assert.equal(result.ok, true);
+	if (!result.ok) return;
+	assert.equal(result.usage.modelName, 'MiniMax-M3.1-Flash');
+	assert.equal(result.usage.expiryDays, 30);
+});
+
 test('fetchPlanUsage: a weekly-only account reports no 5-hour window', async () => {
 	const result = await fetchPlanUsage({
 		apiKey: 'k',

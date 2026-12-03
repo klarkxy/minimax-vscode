@@ -113,7 +113,7 @@ Users with >512K access can run **MiniMax: Toggle M3 1M Context** to lift the M3
 
 ## Pricing
 
-Prices are in **USD** (billed in USD for international users). The picker tooltip renders the table that matches your active `minimax.apiBaseUrl`. See the [pricing page](https://platform.minimax.io/docs/pricing/overview) for the latest.
+Prices are in **USD** (billed in USD for international users). The picker tooltip picks its table from your active `minimax.apiBaseUrl` **and** VS Code's display language: the China endpoint always shows CNY, and the international endpoint also shows CNY when VS Code's language is Chinese — only a non-Chinese UI on the international endpoint gets the USD table. See the [pricing page](https://platform.minimax.io/docs/pricing/overview) for the latest.
 
 ### Pay-as-you-go (per million tokens)
 

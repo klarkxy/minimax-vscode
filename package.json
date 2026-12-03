@@ -208,7 +208,7 @@
           "type": "boolean",
           "default": false,
           "scope": "application",
-          "markdownDescription": "Lift the **MiniMax-M3** and **MiniMax-M3-Priority** context windows advertised in the model picker from the safe default of 512,000 to the official 1,000,000-token cap. **Off by default.** Enabling this unlocks the >512K input tier only if your MiniMax account has been granted access; otherwise the upstream API will return HTTP 400 for requests above 512K. The >512K tier is billed at **1.5× the per-token rate** of the standard tier for standard M3 and at **3×** for M3-Priority (see the [pricing page](https://platform.minimaxi.com/docs/pricing/overview)). Prefer the **MiniMax: Toggle M3 1M Context** command — it surfaces the warnings inline before flipping the switch."
+          "markdownDescription": "Lift the **MiniMax-M3** and **MiniMax-M3-Priority** context windows advertised in the model picker from the safe default of 512,000 to the official 1,000,000-token cap. **Off by default.** Enabling this unlocks the >512K input tier only if your MiniMax account has been granted access; otherwise the upstream API will return HTTP 400 for requests above 512K. The >512K tier is billed at **1.5× the per-token rate** of the standard tier for standard M3 and at **3×** for M3-Priority (see the [pricing page](https://platform.minimax.io/docs/pricing/overview)). Prefer the **MiniMax: Toggle M3 1M Context** command — it surfaces the warnings inline before flipping the switch."
         },
         "minimax.debugMode": {
           "type": "string",

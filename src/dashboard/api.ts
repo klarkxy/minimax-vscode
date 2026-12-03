@@ -159,6 +159,13 @@ function hasWeeklyWindow(entry: Record<string, unknown>): boolean {
 	);
 }
 
+/** `true` when an entry carries a usable expiry timestamp. A `0` — or
+ *  an empty string that parses to `0` — means "not set" on the platform,
+ *  so it must not stop the fallback to another entry. */
+function hasExpiry(entry: Record<string, unknown>): boolean {
+	return (optionalNumber(entry.expiry_time) ?? 0) > 0;
+}
+
 /** Parse the platform's `coding_plan/remains` payload into our flat shape. */
 function parsePlanUsage(payload: unknown): PlanUsage | null {
 	if (!payload || typeof payload !== 'object') {
@@ -190,9 +197,9 @@ function parsePlanUsage(payload: unknown): PlanUsage | null {
 	const weeklySource = hasWeeklyWindow(first)
 		? first
 		: (entries.find(hasWeeklyWindow) ?? first);
-	const expirySource = optionalNumber(first.expiry_time) !== undefined
+	const expirySource = hasExpiry(first)
 		? first
-		: (entries.find((entry) => optionalNumber(entry.expiry_time) !== undefined) ?? first);
+		: (entries.find(hasExpiry) ?? first);
 
 	const totalCount = numberOr(first.current_interval_total_count, 0);
 	const remainingPct = optionalNumber(first.current_interval_remaining_percent);

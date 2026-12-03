@@ -91,7 +91,7 @@ Webview panel + the data plumbing that feeds it.
 - [welcome.ts](src/runtime/welcome.ts) — First-run walkthrough guard.
 - [diagnostics.ts](src/runtime/diagnostics.ts) — Logger / output-channel initialisation.
 - [lifecycle.ts](src/runtime/lifecycle.ts) — `activate` / `deactivate` orchestration.
-- [legacyModelIds.ts](src/runtime/legacyModelIds.ts) — Rewrites retired picker ids (`LEGACY_MODEL_ID_REPLACEMENTS`, e.g. `MiniMax-M3.1-Flash-Preview` → `MiniMax-M3.1-Flash`, `MiniMax-M2.7` / `MiniMax-M2.7-highspeed` → `MiniMax-M3.1-Flash`) in user / workspace settings on activation. The `allowlist` shape only appends the replacement so historical Claude Code rows keep counting. When a model id is retired, add it here instead of leaving users on a dead id.
+- [legacyModelIds.ts](src/runtime/legacyModelIds.ts) — Rewrites retired picker ids (`LEGACY_MODEL_ID_REPLACEMENTS`, e.g. `MiniMax-M3.1-Flash-Preview` → `MiniMax-M3.1-Flash`, `MiniMax-M2.7` / `MiniMax-M2.7-highspeed` → `MiniMax-M3.1-Flash`) in user, workspace **and folder** settings on activation, plus `chat.utilitySmallModel` / `chat.utilityModel` values carrying the `minimax/` prefix. Folder scope needs a resource-bound `getConfiguration(section, folder.uri)`: without a resource `inspect().workspaceFolderValue` is empty and `update(..., WorkspaceFolder)` is rejected. `modelIdOverrides` and `experimental.modelDefPresets` only follow `RENAMED_MODEL_ID_REPLACEMENTS` (pure renames) — a retired model that maps to a different one must not hand over its upstream id or extra body fields. The `allowlist` shape only appends the replacement so historical Claude Code rows keep counting. When a model id is retired, add it here instead of leaving users on a dead id.
 
 ### Git integration — `src/git/`
 
