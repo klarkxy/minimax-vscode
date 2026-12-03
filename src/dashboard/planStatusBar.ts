@@ -134,11 +134,14 @@ export function buildPoolTooltip(
 			const wk = u.weeklyUnlimited ? '∞' : u.weeklyPercentage != null ? `${u.weeklyPercentage}%` : '?';
 			// With no 5-hour window there is no 5h reset to show — the `—`
 			// placeholder must not be rendered as a reset time — so fall
-			// back to the weekly reset instead.
+			// back to the weekly reset instead. `formatRemainingMs(0)` also
+			// returns `—`, so a zero / missing countdown is dropped too.
 			const resetText = noFiveHour
 				? (u.weeklyUnlimited ? '' : u.weeklyResetText)
 				: u.currentResetText;
-			const reset = resetText ? `  ${t('statusBar.plan.resetsIn')} ${resetText}` : '';
+			const reset = resetText && resetText !== '—'
+				? `  ${t('statusBar.plan.resetsIn')} ${resetText}`
+				: '';
 			lines.push(`  5h ${fiveH}  ${t('statusBar.plan.weekly')} ${wk}${reset}`);
 		} else {
 			lines.push(`  loading`);

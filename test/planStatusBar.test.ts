@@ -268,6 +268,20 @@ test('buildPoolTooltip: a key without a 5-hour window shows no 5h reset and fall
 	assert.doesNotMatch(out, /Resets in —|重置 —/);
 });
 
+test('buildPoolTooltip: a zero countdown is not rendered as a reset time', () => {
+	// `formatRemainingMs(0)` returns `—`; it must not become "重置 —".
+	const snaps = new Map([
+		['k1', { usage: makeUsage({ currentPercentage: 54, weeklyPercentage: 23, currentResetText: '—' }) }],
+	]);
+	const out = buildPoolTooltip(
+		[{ id: 'k1', name: 'main', region: 'china', fingerprint: 'fp', isActive: true }],
+		undefined,
+		snaps,
+	);
+	assert.ok(out.includes('5h 54%'), out);
+	assert.doesNotMatch(out, /Resets in —|重置 —/);
+});
+
 test('buildPoolTooltip: placeholders never render with a percent sign', () => {
 	const snaps = new Map([
 		['k1', { usage: makeUsage({ hasFiveHourWindow: false, weeklyPercentage: 10 }) }],
