@@ -3,7 +3,7 @@
 plans/**
 src/**
 node_modules/**
-tsconfig.json
+tsconfig*.json
 esbuild.mjs
 esbuild.tests.mjs
 package-lock.json
@@ -48,6 +48,19 @@ coverage/**
 # `vsce package` only consults `.vscodeignore`, so a leftover
 # `tmp/commit-msg.txt` would silently ship inside the VSIX.
 tmp/**
+# `.gitignore` also denies root-level `tmp-*.ps1` / `tmp-*.txt` / `tmp-*.*`;
+# `tmp/**` above only covers the directory, so mirror the root pattern too.
+/tmp-*
+
+# Dev-only tooling `vsce` does not strip by default: the husky hooks
+# (including the `.husky/_/` files `npm ci` generates through the
+# `prepare` script), the helper scripts, the prettier ignore list and
+# editor / OS scratch files.
+.husky/**
+scripts/**
+.prettierignore
+.idea/**
+Thumbs.db
 
 # codegraph knowledge graph — local SQLite index, must not ship.
 # Mirrored from .gitignore because vsce only consults .vscodeignore.
