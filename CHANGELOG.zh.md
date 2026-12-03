@@ -2,7 +2,7 @@
 
 > 英文版见 [CHANGELOG.md](./CHANGELOG.md)。
 
-## 未发布
+## 2.8.0 — 2026-12-04
 
 ### 新增 — MiniMax M4
 
@@ -15,6 +15,10 @@
 - **Claude Code Haiku 档默认改为 `MiniMax-M3.1-Flash`**（原为 `MiniMax-M3`）。显式设置过该档位的用户保持原选择。
 - **代理会归一化「强制思考」模型的请求。** 对 M4 / M3.1-Flash 把 `thinking` 改写为 `{ type: "adaptive" }`、`temperature` 固定为 1 并去掉 `top_p`，因为上游对 `disabled` 会返回 HTTP 400。
 - **Token Plan 读取在多个 `model_remains` 条目之间保持一致。** 只有周额度的条目（M4 / 图片 / 视频在 Go、Explore、Build 档）不带 5 小时字段，账户级 5 小时额度取自带该字段的条目，周额度与到期时间也优先取同一条；完全没有 5 小时窗口的账户显示占位符而不是 `0%`。
+
+### 变更 — VSIX 内容
+
+- **发布的 VSIX 不再夹带临时文件与开发态文件。** `tmp/`、任何 `tmp-*` 文件或目录、`.husky/`、`scripts/`、`tsconfig*.json`、`.prettierignore`、`.idea/` 与 `Thumbs.db` 都不再进包；随扩展发布的 SKILL 文件用显式白名单保留。`format:diff` 也会跳过 `.vscodeignore`（Prettier 无法推断它的 parser）。
 
 ## 2.7.0 — 2026-10-31
 

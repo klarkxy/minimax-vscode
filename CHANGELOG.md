@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.8.0 — 2026-12-04
 
 ### Added — MiniMax M4
 
@@ -13,6 +13,10 @@
 - **Claude Code Haiku tier now defaults to `MiniMax-M3.1-Flash`** (was `MiniMax-M3`). Users who set the tier explicitly keep their choice.
 - **The proxy normalises requests for models that always think.** For M4 / M3.1-Flash it rewrites `thinking` to `{ type: "adaptive" }`, forces `temperature: 1` and drops `top_p`, because the upstream answers `disabled` with HTTP 400.
 - **Token Plan reading stays consistent across `model_remains` entries.** Weekly-only entries (M4 / image / video on Go, Explore and Build) carry no 5-hour fields, so the account-level 5-hour quota is taken from an entry that reports one, and the weekly numbers plus the expiry come from that same entry whenever it has them. Accounts with no 5-hour window at all render a placeholder instead of `0%`.
+
+### Changed — VSIX contents
+
+- **The published VSIX no longer ships scratch or dev-only files.** `tmp/`, any `tmp-*` file or directory, `.husky/`, `scripts/`, `tsconfig*.json`, `.prettierignore`, `.idea/` and `Thumbs.db` are excluded from the package; the SKILL file that ships with the extension is whitelisted explicitly. `format:diff` skips `.vscodeignore` (Prettier cannot infer a parser for it).
 
 ## 2.7.0 — 2026-10-31
 

@@ -2,7 +2,7 @@
   "name": "minimax-vscode-copilot",
   "displayName": "Minimax VScode Copilot",
   "description": "Language model provider for GitHub Copilot in VS Code: use MiniMax M4 / M3.1-Flash / M3 models for programming with a Token Plan API key over the Anthropic-compatible API. Optionally routes Claude Code model tiers to MiniMax through a local proxy with the same key. Does not add speech, video, or image generation APIs.",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "publisher": "klarkxy",
   "license": "SATA-2.1",
   "icon": "icon/icon.png",
