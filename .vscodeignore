@@ -44,6 +44,10 @@ dist/**
 out-test/**
 coverage/**
 **/*.vsix
+# Scratch directory used for ad-hoc commit-message / diff staging files.
+# `vsce package` only consults `.vscodeignore`, so a leftover
+# `tmp/commit-msg.txt` would silently ship inside the VSIX.
+tmp/**
 
 # codegraph knowledge graph — local SQLite index, must not ship.
 # Mirrored from .gitignore because vsce only consults .vscodeignore.
