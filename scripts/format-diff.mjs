@@ -28,9 +28,11 @@ if (!files) {
 }
 
 const list = files.split(/\r?\n/).filter(Boolean);
-// Prettier 不解析纯文本元文件（.gitignore / .gitattributes / .prettierignore），
-// 也不解析二进制 / 锁文件 / 插件备份目录；这些不需要走 Prettier。
-const SKIP_FILES = new Set(['.gitignore', '.gitattributes', '.prettierignore']);
+// Prettier 不解析纯文本元文件（.gitignore / .gitattributes / .prettierignore /
+// .vscodeignore），也不解析二进制 / 锁文件 / 插件备份目录；这些不需要走 Prettier。
+// `.vscodeignore` 必须在这里跳过：Prettier 无法从文件名推断 parser，显式传入时
+// 会直接报错退出。
+const SKIP_FILES = new Set(['.gitignore', '.gitattributes', '.prettierignore', '.vscodeignore']);
 const SKIP_RE = /\.(vsix|lock)$/i;
 // .husky/ 下的 hook 是纯 shell，Prettier 不解析
 const SKIP_DIRS = ['.husky/'];
