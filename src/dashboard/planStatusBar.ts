@@ -127,11 +127,18 @@ export function buildPoolTooltip(
 		lines.push(`★ ${label}  ${activeEntry.region}`);
 		if (snap?.usage) {
 			const u = snap.usage;
-			const fiveH = u.hasFiveHourWindow === false
+			const noFiveHour = u.hasFiveHourWindow === false;
+			const fiveH = noFiveHour
 				? '—'
 				: u.currentPercentage != null ? `${u.currentPercentage}%` : '?';
 			const wk = u.weeklyUnlimited ? '∞' : u.weeklyPercentage != null ? `${u.weeklyPercentage}%` : '?';
-			const reset = u.currentResetText ? `  ${t('statusBar.plan.resetsIn')} ${u.currentResetText}` : '';
+			// With no 5-hour window there is no 5h reset to show — the `—`
+			// placeholder must not be rendered as a reset time — so fall
+			// back to the weekly reset instead.
+			const resetText = noFiveHour
+				? (u.weeklyUnlimited ? '' : u.weeklyResetText)
+				: u.currentResetText;
+			const reset = resetText ? `  ${t('statusBar.plan.resetsIn')} ${resetText}` : '';
 			lines.push(`  5h ${fiveH}  ${t('statusBar.plan.weekly')} ${wk}${reset}`);
 		} else {
 			lines.push(`  loading`);
@@ -143,10 +150,12 @@ export function buildPoolTooltip(
 		const snap = allSnaps?.get(entry.id);
 		if (snap?.usage) {
 			const u = snap.usage;
+			// The percent sign lives in the value, not in the i18n template,
+			// so placeholders like `—` and `∞` never render as `—%` / `∞%`.
 			const fiveH = u.hasFiveHourWindow === false
 				? '—'
-				: u.currentPercentage != null ? String(u.currentPercentage) : '?';
-			const wk = u.weeklyUnlimited ? '∞' : u.weeklyPercentage != null ? String(u.weeklyPercentage) : '?';
+				: u.currentPercentage != null ? `${u.currentPercentage}%` : '?';
+			const wk = u.weeklyUnlimited ? '∞' : u.weeklyPercentage != null ? `${u.weeklyPercentage}%` : '?';
 			lines.push(t('statusBar.plan.otherKeyCompact', entry.name, fiveH, wk));
 		} else {
 			lines.push(t('statusBar.plan.otherKeyCompact', entry.name, '?', '?'));

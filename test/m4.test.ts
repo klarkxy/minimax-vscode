@@ -24,7 +24,11 @@ import {
 	DEFAULT_CLAUDE_CODE_ALLOWED_MODELS,
 	getClaudeCodeRoutingConfig,
 } from '../src/config.js';
-import { migrateLegacyModelIds, migrateModelIdValue } from '../src/runtime/legacyModelIds.js';
+import {
+	migrateLegacyModelIds,
+	migrateModelIdValue,
+	migrateVendorPrefixedModelId,
+} from '../src/runtime/legacyModelIds.js';
 import type { ConvertedConversation, MiniMaxMessage } from '../src/types.js';
 import { env, mockConfig, resetMockConfig } from './helpers/vscodeMock.js';
 
@@ -145,12 +149,43 @@ test('migration: retired M2.7 ids are rewritten to M3.1-Flash', () => {
 	assert.deepEqual(migrateModelIdValue('allowlist', ['MiniMax-M2.7']), ['MiniMax-M2.7', FLASH]);
 });
 
+test('migration: overrides and presets are not rebound to a different model', () => {
+	// Their values were written for M2.7: handing them to M3.1-Flash
+	// would send Flash requests to M2.7's upstream id, or carry
+	// M2.7-only request-body fields.
+	assert.equal(migrateModelIdValue('idKeyedObjectRenamesOnly', { 'MiniMax-M2.7': 'proxy-m27' }), undefined);
+	assert.equal(
+		migrateModelIdValue('idKeyedObjectRenamesOnly', { 'MiniMax-M2.7-highspeed': { stop_sequences: ['x'] } }),
+		undefined,
+	);
+	// A pure rename still rebinds.
+	assert.deepEqual(
+		migrateModelIdValue('idKeyedObjectRenamesOnly', { 'MiniMax-M3.1-Flash-Preview': { topK: 5 } }),
+		{ [FLASH]: { topK: 5 } },
+	);
+});
+
+test('migration: Copilot utility models follow the retired ids', () => {
+	assert.equal(migrateVendorPrefixedModelId('minimax/MiniMax-M2.7'), `minimax/${FLASH}`);
+	assert.equal(migrateVendorPrefixedModelId('minimax/MiniMax-M2.7-highspeed'), `minimax/${FLASH}`);
+	assert.equal(migrateVendorPrefixedModelId('minimax/MiniMax-M3'), undefined);
+	assert.equal(migrateVendorPrefixedModelId('github-copilot/gpt-4'), undefined);
+	assert.equal(migrateVendorPrefixedModelId(undefined), undefined);
+});
+
 test('migration: rewrites user settings and is idempotent', async () => {
 	mockConfig['minimax.visibleModels'] = ['MiniMax-M3', 'MiniMax-M2.7'];
 	mockConfig['minimax.claudeCode.routing.haikuModel'] = 'MiniMax-M2.7-highspeed';
+	mockConfig['minimax.modelIdOverrides'] = { 'MiniMax-M2.7': 'proxy-m27' };
+	mockConfig['chat.utilitySmallModel'] = 'minimax/MiniMax-M2.7';
+	mockConfig['chat.utilityModel'] = 'github-copilot/gpt-4';
 	await migrateLegacyModelIds();
 	assert.deepEqual(mockConfig['minimax.visibleModels'], ['MiniMax-M3', FLASH]);
 	assert.equal(mockConfig['minimax.claudeCode.routing.haikuModel'], FLASH);
+	// Not rebound — the value was written for M2.7.
+	assert.deepEqual(mockConfig['minimax.modelIdOverrides'], { 'MiniMax-M2.7': 'proxy-m27' });
+	assert.equal(mockConfig['chat.utilitySmallModel'], `minimax/${FLASH}`);
+	assert.equal(mockConfig['chat.utilityModel'], 'github-copilot/gpt-4');
 	const snapshot = JSON.stringify(mockConfig);
 	await migrateLegacyModelIds();
 	assert.equal(JSON.stringify(mockConfig), snapshot);

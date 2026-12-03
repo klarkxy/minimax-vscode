@@ -11,6 +11,7 @@ import {
 	extractModel,
 	isMiniMaxModelId,
 	joinUrl,
+	normalizeForcedThinkingBody,
 	probeExistingProxy,
 	startProxy,
 	stripSecret,
@@ -113,8 +114,46 @@ describe('proxy helpers', () => {
 		assert.equal(stripSecret('/v1/messages', 's3cr3t'), undefined);
 	});
 
+	it('routes the retired M2.7 ids to M3.1-Flash', () => {
+		for (const id of ['MiniMax-M2.7', 'MiniMax-M2.7-highspeed']) {
+			const body: Record<string, unknown> = { model: id, messages: [] };
+			applyAliasOverride(body, id);
+			assert.deepEqual(body, { model: 'MiniMax-M3.1-Flash', messages: [] });
+		}
+	});
+
+	it('normalises the body for a model that always thinks', () => {
+		const body: Record<string, unknown> = {
+			model: 'MiniMax-M4',
+			thinking: { type: 'disabled' },
+			temperature: 0,
+			top_p: 0.9,
+		};
+		normalizeForcedThinkingBody(body);
+		assert.deepEqual(body, { model: 'MiniMax-M4', thinking: { type: 'adaptive' }, temperature: 1 });
+	});
+
+	it('rewrites an enabled thinking block that carries a budget', () => {
+		const body: Record<string, unknown> = { thinking: { type: 'enabled', budget_tokens: 1024 } };
+		normalizeForcedThinkingBody(body);
+		assert.deepEqual(body, { thinking: { type: 'adaptive' } });
+	});
+
+	it('leaves an adaptive thinking block and a temperature of 1 alone', () => {
+		const body: Record<string, unknown> = { thinking: { type: 'adaptive' }, temperature: 1 };
+		normalizeForcedThinkingBody(body);
+		assert.deepEqual(body, { thinking: { type: 'adaptive' }, temperature: 1 });
+	});
+
+	it('adds nothing when the caller sends no thinking or sampling fields', () => {
+		const body: Record<string, unknown> = { model: 'MiniMax-M4', messages: [] };
+		normalizeForcedThinkingBody(body);
+		assert.deepEqual(body, { model: 'MiniMax-M4', messages: [] });
+	});
+
 	it('exposes the alias override table', () => {
 		assert.equal(MINIMAX_ALIAS_OVERRIDES['MiniMax-M3-Priority']?.apiModelId, 'MiniMax-M3');
+		assert.equal(MINIMAX_ALIAS_OVERRIDES['MiniMax-M2.7']?.apiModelId, 'MiniMax-M3.1-Flash');
 	});
 });
 
@@ -171,6 +210,34 @@ describe('routing proxy', () => {
 		assert.equal(res.headers['x-upstream'], 'minimax');
 		const seen = minimaxSeen.at(-1)!;
 		assert.deepEqual(JSON.parse(seen.body), { model: 'MiniMax-M3', messages: [], service_tier: 'priority' });
+	});
+
+	it('normalises a routed request for a model that always thinks', async () => {
+		const forced = await startProxy({
+			port: 0,
+			resolvePassthrough: () => passthrough,
+			resolveMiniMax: async () => ({ apiKey: 'mm-secret', baseUrl: `${minimax.url}/anthropic` }),
+			resolveForcedThinking: (id) => id === 'MiniMax-M3.1-Flash' || id === 'MiniMax-M4',
+		});
+		try {
+			const res = await post(forced, '/v1/messages', {
+				model: 'MiniMax-M3.1-Flash',
+				messages: [],
+				thinking: { type: 'disabled' },
+				temperature: 0,
+				top_p: 0.5,
+			});
+			assert.equal(res.status, 200);
+			const seen = minimaxSeen.at(-1)!;
+			assert.deepEqual(JSON.parse(seen.body), {
+				model: 'MiniMax-M3.1-Flash',
+				messages: [],
+				thinking: { type: 'adaptive' },
+				temperature: 1,
+			});
+		} finally {
+			await forced.close();
+		}
 	});
 
 	it('passes other models through untouched, credentials included', async () => {

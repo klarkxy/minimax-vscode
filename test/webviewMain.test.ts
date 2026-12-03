@@ -1040,6 +1040,28 @@ test('localCard: non-zero totals produce a conic-gradient', () => {
 	assert.match(out, /conic-gradient\(/);
 });
 
+test('tokenPlanSection: the off-peak badge only shows when there is quota data', () => {
+	const i18nWithBadge = {
+		...i18n(),
+		offPeakBadge: 'Off-peak 0.5×',
+		offPeakTitle: 'note',
+	} as unknown as I18nBundle;
+	// 23:00 UTC+8 → the window is open.
+	const now = new Date('2026-12-03T15:00:00Z');
+	const withData = tokenPlanSection(i18nWithBadge, makePlan(), undefined, undefined, now);
+	assert.match(withData, /Off-peak 0\.5×/);
+
+	const unconfigured = tokenPlanSection(
+		i18nWithBadge,
+		undefined,
+		{ k1: { label: 'main', isActive: true, source: 'unconfigured' } },
+		'active',
+		now,
+	);
+	assert.doesNotMatch(unconfigured, /Off-peak 0\.5×/);
+	assert.match(unconfigured, /Not configured/);
+});
+
 // ---- helpers --------------------------------------------------------
 
 function emptyBreakdown() {

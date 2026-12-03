@@ -10,7 +10,7 @@ import {
 import { t } from '../i18n';
 import type { KeyManager } from '../keyManager';
 import { logger } from '../logger';
-import { getModels } from '../models/registry';
+import { findModelById, getModels } from '../models/registry';
 import {
 	MANAGED_ENV_NAMES,
 	adoptUnrecordedEntries,
@@ -155,6 +155,14 @@ export class ClaudeCodeBridge implements vscode.Disposable {
 				secret: this.secret(),
 				missingKeyMessage: t('claudeCode.missingKey'),
 				forbiddenMessage: t('claudeCode.forbidden'),
+				// M4 / M3.1-Flash always think; Claude Code's own thinking /
+				// sampling fields would make the upstream answer 400.
+				resolveForcedThinking: (apiModelId) => {
+					const def = findModelById(apiModelId);
+					return def?.capabilities.thinking === true
+						&& def.thinking.supportsAdaptive !== true
+						&& def.thinking.supportsEffort === true;
+				},
 				logger,
 			});
 			this.stopTakeoverTimer();

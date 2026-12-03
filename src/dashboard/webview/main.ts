@@ -22,7 +22,7 @@
 // the real globals.
 
 import { escapeHtml } from '../template';
-import { isOffPeak } from '../offPeak';
+import { isOffPeak, msUntilOffPeakChange } from '../offPeak';
 
 declare function acquireVsCodeApi(): VsCodeApi;
 
@@ -473,8 +473,12 @@ export function offPeakBadgeHtml(i18n: I18nBundle, now: Date = new Date()): stri
 		escapeHtml(label) + '</span>';
 }
 
-function planHeading(i18n: I18nBundle, now?: Date): string {
-	return '<h2>' + escapeHtml(i18n.planSectionTitle) + offPeakBadgeHtml(i18n, now) + '</h2>';
+/** `showOffPeak` is false for the branches that have no quota data
+ *  (loading / unsupported / error / unconfigured), so the badge only
+ *  appears when the panel can actually show a Token Plan — matching the
+ *  status bar, which hides it until a key is configured. */
+function planHeading(i18n: I18nBundle, now?: Date, showOffPeak = true): string {
+	return '<h2>' + escapeHtml(i18n.planSectionTitle) + (showOffPeak ? offPeakBadgeHtml(i18n, now) : '') + '</h2>';
 }
 
 function renderPlanCards(i18n: I18nBundle, p: PlanSection): string {
@@ -578,7 +582,7 @@ export function tokenPlanSection(
 		}
 		if (snapshot && snapshot.source === 'loading') {
 			return (
-				'<section id="token-plan-section">' + planHeading(i18n, now) +
+				'<section id="token-plan-section">' + planHeading(i18n, now, false) +
 				selectorHtml +
 				'<div class="banner">' + escapeHtml(i18n.platformLoading) + '</div>' +
 				'</section>'
@@ -586,7 +590,7 @@ export function tokenPlanSection(
 		}
 		if (snapshot && snapshot.source === 'unsupported') {
 			return (
-				'<section id="token-plan-section">' + planHeading(i18n, now) +
+				'<section id="token-plan-section">' + planHeading(i18n, now, false) +
 				selectorHtml +
 				'<div class="banner">' + escapeHtml(i18n.planSourceUnsupported) + '</div>' +
 				'</section>'
@@ -595,7 +599,7 @@ export function tokenPlanSection(
 		if (snapshot && snapshot.source === 'error') {
 			const detail = snapshot.error ? ' — ' + escapeHtml(snapshot.error) : '';
 			return (
-				'<section id="token-plan-section">' + planHeading(i18n, now) +
+				'<section id="token-plan-section">' + planHeading(i18n, now, false) +
 				selectorHtml +
 				'<div class="banner">' + escapeHtml(i18n.platformUnavailable) + detail + '</div>' +
 				'</section>'
@@ -603,7 +607,7 @@ export function tokenPlanSection(
 		}
 		if (snapshot && snapshot.source === 'unconfigured') {
 			return (
-				'<section id="token-plan-section">' + planHeading(i18n, now) +
+				'<section id="token-plan-section">' + planHeading(i18n, now, false) +
 				selectorHtml +
 				'<div class="banner">' + escapeHtml(i18n.platformUnconfigured) + '</div>' +
 				'</section>'
@@ -611,7 +615,7 @@ export function tokenPlanSection(
 		}
 		// Key exists in allKeyPlans but has no usage data yet
 		return (
-			'<section id="token-plan-section">' + planHeading(i18n, now) +
+			'<section id="token-plan-section">' + planHeading(i18n, now, false) +
 			selectorHtml +
 			'<div class="banner">' + escapeHtml(i18n.planSourceNoData) + '</div>' +
 			'</section>'
@@ -952,6 +956,20 @@ export function start(opts: {
 	 *  for `plan-select-key` can re-render immediately without waiting
 	 *  for the host to echo back a data frame. */
 	let lastView: DashboardView | undefined;
+	/** Re-render timer for the off-peak badge. The badge depends on the
+	 *  wall clock, so an open panel has to refresh itself when the window
+	 *  opens or closes instead of waiting for the next data frame. */
+	let offPeakTimer: ReturnType<typeof setTimeout> | undefined;
+	function scheduleOffPeakRefresh(): void {
+		if (offPeakTimer) clearTimeout(offPeakTimer);
+		const timer = setTimeout(() => {
+			offPeakTimer = undefined;
+			if (lastView) render(lastView);
+		}, msUntilOffPeakChange() + 1000);
+		// Never hold a test runner (or any host) open just for a badge.
+		(timer as unknown as { unref?: () => void }).unref?.();
+		offPeakTimer = timer;
+	}
 
 	function render(view: DashboardView): void {
 		lastView = view;
@@ -997,6 +1015,7 @@ export function start(opts: {
 		root.innerHTML = planHtml + tabBar + totalPane + claudePane + copilotPane;
 		applyActiveTab(root, activeTab);
 		updatedStamp.textContent = i18n.fieldUpdated + ': ' + new Date().toLocaleTimeString();
+		scheduleOffPeakRefresh();
 	}
 
 	// Click delegate lives on `document` (not `root`) because the

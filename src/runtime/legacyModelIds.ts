@@ -16,14 +16,37 @@ export const LEGACY_MODEL_ID_REPLACEMENTS: Readonly<Record<string, string>> = {
 	'MiniMax-M2.7-highspeed': 'MiniMax-M3.1-Flash',
 };
 
+/**
+ * The subset of `LEGACY_MODEL_ID_REPLACEMENTS` where the id was only
+ * **renamed** — the upstream model behind it is unchanged.
+ *
+ * Settings whose values were written for one specific model
+ * (`minimax.modelIdOverrides`, `minimax.experimental.modelDefPresets`)
+ * may only follow these. A retired model that maps to a *different*
+ * model must not hand its upstream id or its extra request-body fields
+ * to the replacement: the entry simply stays where it is, inert,
+ * because the retired id can no longer be selected in the picker.
+ */
+export const RENAMED_MODEL_ID_REPLACEMENTS: Readonly<Record<string, string>> = {
+	'MiniMax-M3.1-Flash-Preview': 'MiniMax-M3.1-Flash',
+};
+
 /** How each setting refers to model ids. */
-type SettingShape = 'idArray' | 'idKeyedObject' | 'idString' | 'allowlist';
+type SettingShape =
+	| 'idArray'
+	| 'idKeyedObject'
+	| 'idKeyedObjectRenamesOnly'
+	| 'idString'
+	| 'allowlist';
 
 const MODEL_ID_SETTINGS: ReadonlyArray<[key: string, shape: SettingShape]> = [
 	['visibleModels', 'idArray'],
 	['sampling', 'idKeyedObject'],
-	['modelIdOverrides', 'idKeyedObject'],
-	['experimental.modelDefPresets', 'idKeyedObject'],
+	// Overrides and presets carry values written for one specific model
+	// (an upstream model id, or extra request-body fields), so they only
+	// follow a rename — never a retirement that maps to another model.
+	['modelIdOverrides', 'idKeyedObjectRenamesOnly'],
+	['experimental.modelDefPresets', 'idKeyedObjectRenamesOnly'],
 	['claudeCode.routing.haikuModel', 'idString'],
 	['claudeCode.routing.sonnetModel', 'idString'],
 	['claudeCode.routing.opusModel', 'idString'],
@@ -31,6 +54,44 @@ const MODEL_ID_SETTINGS: ReadonlyArray<[key: string, shape: SettingShape]> = [
 	// old id stays and the new one is added next to it.
 	['claudeCode.allowedModels', 'allowlist'],
 ];
+
+/** Settings outside the `minimax` section that name a model as
+ *  `vendor/id` — written by **MiniMax: Set Copilot's Utility Models**. */
+const VENDOR_PREFIXED_SETTINGS: ReadonlyArray<[section: string, key: string]> = [
+	['chat', 'utilitySmallModel'],
+	['chat', 'utilityModel'],
+];
+
+/** Vendor prefix VS Code uses for this provider in `chat.utility*`. */
+const VENDOR_PREFIX = 'minimax/';
+
+/** Every scope a retired id can hide in. Folder scope matters for
+ *  multi-root workspaces, where a subfolder's `.vscode/settings.json`
+ *  can carry its own `minimax.*` values. */
+const SCOPES = [
+	['globalValue', vscode.ConfigurationTarget.Global],
+	['workspaceValue', vscode.ConfigurationTarget.Workspace],
+	['workspaceFolderValue', vscode.ConfigurationTarget.WorkspaceFolder],
+] as const;
+
+type ConfigLike = ReturnType<typeof vscode.workspace.getConfiguration>;
+
+/** Rebind the keys of an id-keyed object through `map`. Entries already
+ *  written for the new id win over migrated ones. */
+function migrateKeyedObject(value: unknown, map: Readonly<Record<string, string>>): unknown {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+	const entries = Object.entries(value as Record<string, unknown>);
+	if (!entries.some(([k]) => k in map)) return undefined;
+	const next: Record<string, unknown> = {};
+	for (const [k, v] of entries) {
+		if (!(k in map)) next[k] = v;
+	}
+	for (const [k, v] of entries) {
+		const id = map[k];
+		if (id && !(id in next)) next[id] = v;
+	}
+	return next;
+}
 
 /**
  * Rewrite one setting value so it names current model ids. Returns
@@ -58,49 +119,68 @@ export function migrateModelIdValue(shape: SettingShape, value: unknown): unknow
 				.filter((id) => !value.includes(id));
 			return additions.length > 0 ? [...value, ...new Set(additions)] : undefined;
 		}
-		case 'idKeyedObject': {
-			if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-			const entries = Object.entries(value as Record<string, unknown>);
-			if (!entries.some(([k]) => k in LEGACY_MODEL_ID_REPLACEMENTS)) return undefined;
-			const next: Record<string, unknown> = {};
-			// Entries already written for the new id win over migrated ones.
-			for (const [k, v] of entries) {
-				if (!(k in LEGACY_MODEL_ID_REPLACEMENTS)) next[k] = v;
-			}
-			for (const [k, v] of entries) {
-				const id = LEGACY_MODEL_ID_REPLACEMENTS[k];
-				if (id && !(id in next)) next[id] = v;
-			}
-			return next;
-		}
+		case 'idKeyedObject':
+			return migrateKeyedObject(value, LEGACY_MODEL_ID_REPLACEMENTS);
+		case 'idKeyedObjectRenamesOnly':
+			return migrateKeyedObject(value, RENAMED_MODEL_ID_REPLACEMENTS);
 		case 'idString':
 			return typeof value === 'string' && value in LEGACY_MODEL_ID_REPLACEMENTS ? replace(value) : undefined;
 	}
 }
 
 /**
- * Rewrite retired model ids in the user and workspace settings, so a
- * picker selection, sampling override or Claude Code tier keeps
- * pointing at the model that replaced it. Idempotent; runs on every
- * activation and only writes when a retired id is present.
+ * Rewrite a `vendor/id` string (Copilot's `chat.utilitySmallModel` /
+ * `chat.utilityModel`) so a retired id names its replacement. Values
+ * belonging to another vendor are left alone. Returns `undefined` when
+ * nothing changes. Pure; exported for unit tests.
+ */
+export function migrateVendorPrefixedModelId(value: unknown): string | undefined {
+	if (typeof value !== 'string' || !value.startsWith(VENDOR_PREFIX)) return undefined;
+	const id = value.slice(VENDOR_PREFIX.length);
+	const replacement = LEGACY_MODEL_ID_REPLACEMENTS[id];
+	return replacement ? `${VENDOR_PREFIX}${replacement}` : undefined;
+}
+
+async function writeSetting(
+	config: ConfigLike,
+	key: string,
+	value: unknown,
+	target: vscode.ConfigurationTarget,
+	label: string,
+): Promise<void> {
+	try {
+		await config.update(key, value, target);
+		logger.info(`[MiniMax] Migrated retired model ids in ${label}.`);
+	} catch (error) {
+		logger.warn(`[MiniMax] Migrating retired model ids in ${label} failed`, error);
+	}
+}
+
+/**
+ * Rewrite retired model ids in the user, workspace and folder settings,
+ * so a picker selection, sampling override, Claude Code tier or Copilot
+ * utility model keeps pointing at the model that replaced it.
+ * Idempotent; runs on every activation and only writes when a retired
+ * id is present.
  */
 export async function migrateLegacyModelIds(): Promise<void> {
-	const config = vscode.workspace.getConfiguration(CONFIG_SECTION);
-	const scopes = [
-		['globalValue', vscode.ConfigurationTarget.Global],
-		['workspaceValue', vscode.ConfigurationTarget.Workspace],
-	] as const;
+	const minimaxConfig = vscode.workspace.getConfiguration(CONFIG_SECTION);
 	for (const [key, shape] of MODEL_ID_SETTINGS) {
-		const inspected = config.inspect<unknown>(key) as Record<string, unknown> | undefined;
-		for (const [field, target] of scopes) {
+		const inspected = minimaxConfig.inspect<unknown>(key) as Record<string, unknown> | undefined;
+		for (const [field, target] of SCOPES) {
 			const next = migrateModelIdValue(shape, inspected?.[field]);
 			if (next === undefined) continue;
-			try {
-				await config.update(key, next, target);
-				logger.info(`[MiniMax] Migrated retired model ids in minimax.${key}.`);
-			} catch (error) {
-				logger.warn(`[MiniMax] Migrating retired model ids in minimax.${key} failed`, error);
-			}
+			await writeSetting(minimaxConfig, key, next, target, `minimax.${key}`);
+		}
+	}
+
+	for (const [section, key] of VENDOR_PREFIXED_SETTINGS) {
+		const config = vscode.workspace.getConfiguration(section);
+		const inspected = config.inspect<unknown>(key) as Record<string, unknown> | undefined;
+		for (const [field, target] of SCOPES) {
+			const next = migrateVendorPrefixedModelId(inspected?.[field]);
+			if (next === undefined) continue;
+			await writeSetting(config, key, next, target, `${section}.${key}`);
 		}
 	}
 }

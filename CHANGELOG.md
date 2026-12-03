@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added — MiniMax M4
+
+- **New picker entry: `MiniMax M4` (`MiniMax-M4`).** 3T-parameter open-weight flagship with a 1M-token context window, native image + video input, and always-on thinking whose depth is picked in the model picker (`low` / `medium` / `high` / `xhigh` / `max`, default `max`, sent as `output_config.effort`). Billed flat across the whole window at $0.80 / $3.10 / $0.05 per million tokens (¥5.00 / ¥20.00 / ¥0.30 on the China platform), so the picker advertises 1M by default and `minimax.enableM31MContext` does not apply to it.
+- **Off-peak badge.** The status bar and the dashboard show when MiniMax's off-peak window (daily 23:00–09:00, UTC+8) is open. MiniMax deducts subscription quota at 0.5× for text-model usage inside MiniMax Code during that window; the badge states the window and leaves the actual deduction to the platform. The window is computed from a fixed UTC+8 offset, so the viewer's timezone cannot change it, and an open dashboard re-renders itself at the boundary.
+
+### Changed — retired M2.7 / M2.7-highspeed
+
+- **`MiniMax-M2.7` and `MiniMax-M2.7-highspeed` left the picker.** Both were retired upstream on 2026-11-18 (pay-as-you-go requests to them fail; M Plan requests are auto-routed to M3.1-Flash). Ids left in `minimax.visibleModels`, `minimax.sampling`, `minimax.claudeCode.routing.*Model` and `chat.utilitySmallModel` / `chat.utilityModel` are rewritten to M3.1-Flash on startup, in user, workspace and folder scope. `minimax.modelIdOverrides` and `minimax.experimental.modelDefPresets` entries are **not** rebound — their values were written for M2.7 — and `minimax.claudeCode.allowedModels` keeps the old ids so historical Claude Code logs stay counted. The Claude Code proxy rewrites a hand-set `MiniMax-M2.7` / `MiniMax-M2.7-highspeed` to `MiniMax-M3.1-Flash`.
+- **Claude Code Haiku tier now defaults to `MiniMax-M3.1-Flash`** (was `MiniMax-M3`). Users who set the tier explicitly keep their choice.
+- **The proxy normalises requests for models that always think.** For M4 / M3.1-Flash it rewrites `thinking` to `{ type: "adaptive" }`, forces `temperature: 1` and drops `top_p`, because the upstream answers `disabled` with HTTP 400.
+- **Token Plan reading stays consistent across `model_remains` entries.** Weekly-only entries (M4 / image / video on Go, Explore and Build) carry no 5-hour fields, so the account-level 5-hour quota is taken from an entry that reports one, and the weekly numbers plus the expiry come from that same entry whenever it has them. Accounts with no 5-hour window at all render a placeholder instead of `0%`.
+
 ## 2.7.0 — 2026-10-31
 
 ### Changed — M3.1 Flash is generally available (#15)

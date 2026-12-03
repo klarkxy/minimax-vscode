@@ -250,3 +250,43 @@ test('renderQuota: warning and error buckets still colour-code', () => {
 	);
 	assert.equal((err.color as { id: string } | undefined)?.id, 'statusBarItem.errorForeground');
 });
+
+// ---- weekly-only plans (no 5-hour window) ----
+
+test('buildPoolTooltip: a key without a 5-hour window shows no 5h reset and falls back to the weekly one', () => {
+	const snaps = new Map([
+		['k1', { usage: makeUsage({ hasFiveHourWindow: false, currentResetText: '—', weeklyPercentage: 10, weeklyResetText: '3d' }) }],
+	]);
+	const out = buildPoolTooltip(
+		[{ id: 'k1', name: 'main', region: 'china', fingerprint: 'fp', isActive: true }],
+		undefined,
+		snaps,
+	);
+	assert.ok(out.includes('5h —'), out);
+	assert.ok(!out.includes('—%'), out);
+	assert.ok(out.includes('3d'), out);
+	assert.doesNotMatch(out, /Resets in —|重置 —/);
+});
+
+test('buildPoolTooltip: placeholders never render with a percent sign', () => {
+	const snaps = new Map([
+		['k1', { usage: makeUsage({ hasFiveHourWindow: false, weeklyPercentage: 10 }) }],
+		['k2', { usage: makeUsage({ currentPercentage: 80, weeklyPercentage: 50, weeklyUnlimited: true }) }],
+	]);
+	const out = buildPoolTooltip(
+		[
+			{ id: 'k1', name: 'backup', region: 'global', fingerprint: 'fp1', isActive: false },
+			{ id: 'k2', name: 'main', region: 'china', fingerprint: 'fp2', isActive: true },
+		],
+		undefined,
+		snaps,
+	);
+	const backupLine = out.split('\n').find((l) => l.includes('backup')) ?? '';
+	assert.ok(backupLine.includes('5h —'), backupLine);
+	assert.ok(!backupLine.includes('—%'), backupLine);
+	// The active key's stats live on the line after its `★ name region`
+	// header, so match on the 5h reading instead of the name.
+	const mainStats = out.split('\n').find((l) => l.includes('5h 80%')) ?? '';
+	assert.ok(mainStats.includes('∞'), mainStats);
+	assert.ok(!out.includes('∞%'), out);
+});

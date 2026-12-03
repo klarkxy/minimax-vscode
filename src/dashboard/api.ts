@@ -178,13 +178,21 @@ function parsePlanUsage(payload: unknown): PlanUsage | null {
 	// `entries[0]` is not necessarily the entry that reports the 5-hour
 	// window: weekly-only entries (M4 / image / video) carry no
 	// `current_interval_*` fields, so reading them as the account-level
-	// 5h quota would show "5h 0%". Prefer an entry that has one and
-	// fall back to the first entry; weekly numbers come from an entry
-	// that reports them.
+	// 5h quota would show "5h 0%". Prefer an entry that has one.
 	const fiveHourEntry = entries.find(hasFiveHourWindow);
-	const weeklyEntry = entries.find(hasWeeklyWindow);
 	const first = fiveHourEntry ?? entries[0];
-	const weeklySource = weeklyEntry ?? first;
+	// Keep the account-level reading internally consistent: take the
+	// weekly numbers and the expiry from the same entry as the 5-hour
+	// numbers whenever it reports them, and fall back to another entry
+	// only when it does not. Mixing one entry's weekly percentage with
+	// another's 5-hour percentage would render a quota that does not
+	// exist, and an expiry that lives on another entry would vanish.
+	const weeklySource = hasWeeklyWindow(first)
+		? first
+		: (entries.find(hasWeeklyWindow) ?? first);
+	const expirySource = optionalNumber(first.expiry_time) !== undefined
+		? first
+		: (entries.find((entry) => optionalNumber(entry.expiry_time) !== undefined) ?? first);
 
 	const totalCount = numberOr(first.current_interval_total_count, 0);
 	const remainingPct = optionalNumber(first.current_interval_remaining_percent);
@@ -221,7 +229,7 @@ function parsePlanUsage(payload: unknown): PlanUsage | null {
 		? 'unlimited'
 		: formatRemainingMs(numberOr(weeklySource.weekly_remains_time, 0));
 
-	const expiryTimestamp = optionalNumber(first.expiry_time);
+	const expiryTimestamp = optionalNumber(expirySource.expiry_time);
 	const expiry = expiryTimestamp
 		? formatExpiry(new Date(expiryTimestamp))
 		: undefined;

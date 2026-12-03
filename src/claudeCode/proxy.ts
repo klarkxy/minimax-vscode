@@ -65,6 +65,11 @@ export interface ClaudeCodeProxyOptions {
 	/** Message returned to Claude Code when no MiniMax key is configured. */
 	missingKeyMessage?: string;
 	isMiniMaxModel?: (model: string) => boolean;
+	/** Whether an upstream MiniMax model id always thinks — i.e. rejects
+	 *  `thinking: { type: "disabled" }` with HTTP 400 (M4 / M3.1-Flash).
+	 *  Supplied by the bridge so this module stays free of a `vscode`
+	 *  import; when omitted the body is forwarded unchanged. */
+	resolveForcedThinking?: (apiModelId: string) => boolean;
 	logger?: ProxyLogger;
 }
 
@@ -90,6 +95,12 @@ export const MINIMAX_ALIAS_OVERRIDES: Readonly<Record<string, { apiModelId: stri
 	'MiniMax-M3-Priority': { apiModelId: 'MiniMax-M3', extra: { service_tier: 'priority' } },
 	// Retired preview id, kept working for hand-set Claude Code envs.
 	'MiniMax-M3.1-Flash-Preview': { apiModelId: 'MiniMax-M3.1-Flash', extra: {} },
+	// Retired upstream on 2026-11-18. The settings migration cannot reach
+	// hand-set env vars, `claudeCode.environmentVariables` entries or
+	// sessions that were already running, so the proxy routes them where
+	// M Plan routes them server-side.
+	'MiniMax-M2.7': { apiModelId: 'MiniMax-M3.1-Flash', extra: {} },
+	'MiniMax-M2.7-highspeed': { apiModelId: 'MiniMax-M3.1-Flash', extra: {} },
 };
 
 /** Rewrite a Claude Code model id back to the upstream id + merge the
@@ -105,6 +116,34 @@ export function applyAliasOverride(body: Record<string, unknown>, model: string)
 		if (body[key] === undefined) {
 			body[key] = value;
 		}
+	}
+}
+
+/**
+ * Normalise a routed request body for a model that always thinks.
+ *
+ * M4 and M3.1-Flash answer `thinking: { type: "disabled" }` (and any
+ * `budget_tokens` shape) with HTTP 400, and the Anthropic contract
+ * requires `temperature: 1` with no `top_p` while thinking is on.
+ * Claude Code sends its own thinking / sampling fields, so we apply the
+ * same normalisation `provider/request.ts` applies to Copilot Chat
+ * requests. Mutates `body` in place.
+ */
+export function normalizeForcedThinkingBody(body: Record<string, unknown>): void {
+	const thinking = body.thinking;
+	if (thinking !== undefined) {
+		const type = typeof thinking === 'object' && thinking !== null
+			? (thinking as { type?: unknown }).type
+			: undefined;
+		if (type !== 'adaptive') {
+			body.thinking = { type: 'adaptive' };
+		}
+	}
+	if (body.temperature !== undefined && body.temperature !== 1) {
+		body.temperature = 1;
+	}
+	if (body.top_p !== undefined) {
+		delete body.top_p;
 	}
 }
 
@@ -295,6 +334,12 @@ export function createProxyHandler(
 					const parsed = JSON.parse(body.toString('utf8')) as Record<string, unknown>;
 					applyAliasOverride(parsed, model);
 					upstreamModel = typeof parsed.model === 'string' ? parsed.model : model;
+					// M4 / M3.1-Flash reject `thinking: { type: "disabled" }` and
+					// require `temperature: 1` without `top_p`; Claude Code does
+					// not know that, so normalise here.
+					if (options.resolveForcedThinking?.(upstreamModel) === true) {
+						normalizeForcedThinkingBody(parsed);
+					}
 					body = Buffer.from(JSON.stringify(parsed), 'utf8');
 				} catch {
 					// extractModel already validated JSON above; this is
