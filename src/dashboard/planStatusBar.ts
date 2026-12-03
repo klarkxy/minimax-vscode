@@ -234,11 +234,16 @@ export function renderQuota(
 		? t('statusBar.plan.remaining', String(remainingPct))
 		: '';
 
+	// `formatRemainingMs(0)` returns `—`; a zero / missing countdown must
+	// not render as "Resets in: —".
+	const resetLine = resetText && resetText !== '—'
+		? `${t('statusBar.plan.resetsIn')}: ${resetText}`
+		: '';
 	const tooltip = [
 		t('statusBar.plan.usedHeader', usedText),
 		pairLine,
 		remainingLine,
-		`${t('statusBar.plan.resetsIn')}: ${resetText}`,
+		resetLine,
 		poolTooltip,
 		t('statusBar.plan.openDashboard'),
 	].filter(Boolean).join('\n');

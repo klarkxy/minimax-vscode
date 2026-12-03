@@ -1062,6 +1062,25 @@ test('tokenPlanSection: the off-peak badge only shows when there is quota data',
 	assert.match(unconfigured, /Not configured/);
 });
 
+test('start: an error banner is not overwritten by the off-peak re-render', (t) => {
+	// The last good frame schedules a re-render at the next off-peak
+	// boundary; an error frame must cancel it.
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const w = setupFakeWindow();
+	try {
+		const vscode = { postMessage: () => {}, getState: () => null, setState: () => {} };
+		start({ vscode, root: w.root, updatedStamp: w.stamp, i18n: i18n(), win: makeFakeWin(w), doc: makeFakeDoc(w) });
+		w.messageHandlers[0]({ data: { type: 'data', payload: makeView() } });
+		assert.match(w.root.innerHTML, /Total/);
+		w.messageHandlers[0]({ data: { type: 'error', payload: { message: 'boom' } } });
+		assert.match(w.root.innerHTML, /boom/);
+		t.mock.timers.tick(25 * 60 * 60 * 1000);
+		assert.match(w.root.innerHTML, /boom/, 'the scheduled off-peak re-render must not repaint over the error banner');
+	} finally {
+		t.mock.timers.reset();
+	}
+});
+
 // ---- helpers --------------------------------------------------------
 
 function emptyBreakdown() {

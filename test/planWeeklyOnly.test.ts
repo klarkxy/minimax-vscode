@@ -111,6 +111,47 @@ test('fetchPlanUsage: an expiry_time of 0 on the 5-hour entry still falls back',
 	assert.equal(result.usage.expiryDays, 30);
 });
 
+test('fetchPlanUsage: a remaining percentage of 0 does not fake a 5-hour window', async () => {
+	const zeroed = {
+		model_name: 'MiniMax-M4',
+		// The platform writes "not set" as 0 instead of omitting the field.
+		current_interval_remaining_percent: 0,
+		current_interval_total_count: 0,
+		current_interval_usage_count: 0,
+		current_weekly_total_count: 5000,
+		current_weekly_usage_count: 500,
+		current_weekly_remaining_percent: 90,
+		weekly_remains_time: 1000 * 60 * 60 * 24 * 3,
+	};
+	const result = await fetchPlanUsage({
+		apiKey: 'k',
+		fetchImpl: () => Promise.resolve(jsonResponse({ model_remains: [zeroed, flashBothWindows] })),
+	});
+	assert.equal(result.ok, true);
+	if (!result.ok) return;
+	const u = result.usage;
+	assert.equal(u.hasFiveHourWindow, true);
+	assert.equal(u.modelName, 'MiniMax-M3.1-Flash');
+	assert.equal(u.currentPercentage, 25);
+	assert.equal(u.weeklyPercentage, 60);
+});
+
+test('fetchPlanUsage: an empty-string remaining percentage counts as unset', async () => {
+	const result = await fetchPlanUsage({
+		apiKey: 'k',
+		fetchImpl: () =>
+			Promise.resolve(
+				jsonResponse({
+					model_remains: [{ ...m4WeeklyOnly, current_interval_remaining_percent: '' }],
+				}),
+			),
+	});
+	assert.equal(result.ok, true);
+	if (!result.ok) return;
+	assert.equal(result.usage.hasFiveHourWindow, false);
+	assert.equal(result.usage.currentPercentage, 0);
+});
+
 test('fetchPlanUsage: a weekly-only account reports no 5-hour window', async () => {
 	const result = await fetchPlanUsage({
 		apiKey: 'k',

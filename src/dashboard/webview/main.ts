@@ -960,8 +960,14 @@ export function start(opts: {
 	 *  wall clock, so an open panel has to refresh itself when the window
 	 *  opens or closes instead of waiting for the next data frame. */
 	let offPeakTimer: ReturnType<typeof setTimeout> | undefined;
+	function clearOffPeakRefresh(): void {
+		if (offPeakTimer) {
+			clearTimeout(offPeakTimer);
+			offPeakTimer = undefined;
+		}
+	}
 	function scheduleOffPeakRefresh(): void {
-		if (offPeakTimer) clearTimeout(offPeakTimer);
+		clearOffPeakRefresh();
 		const timer = setTimeout(() => {
 			offPeakTimer = undefined;
 			if (lastView) render(lastView);
@@ -1094,6 +1100,9 @@ export function start(opts: {
 			} else if (message.type === 'error') {
 				const payload = message.payload as { message?: unknown } | undefined;
 				const text = payload && typeof payload.message === 'string' ? payload.message : 'error';
+				// A boundary re-render scheduled by the last good frame must not
+				// repaint stale numbers over this banner.
+				clearOffPeakRefresh();
 				root.innerHTML = '<div class="banner">' + escapeHtml(text) + '</div>';
 			} else if (message.type === 'refreshState') {
 				// Refresh-state indicator: mutates ONLY the header
@@ -1118,6 +1127,7 @@ export function start(opts: {
 			// dashboard. Surface the failure inline so the next
 			// successful `data` payload can repaint, and keep the
 			// listener alive for subsequent messages.
+			clearOffPeakRefresh();
 			root.innerHTML =
 				'<div class="banner">Dashboard render error: ' +
 				escapeHtml(err instanceof Error ? err.message : String(err)) +

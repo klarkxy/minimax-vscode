@@ -142,10 +142,14 @@ export async function fetchPlanUsage(
  *  Weekly-only entries (M4, image and video on the Go / Explore / Build
  *  tiers) omit every `current_interval_*` field. */
 function hasFiveHourWindow(entry: Record<string, unknown>): boolean {
+	// The platform writes "not set" as `0` or an empty string for some
+	// numeric fields (the same convention `hasExpiry` handles), so a
+	// remaining percentage only proves a window when it is above zero.
+	// A genuinely exhausted window still reports a total / usage count.
 	return (
 		numberOr(entry.current_interval_total_count, 0) > 0 ||
-		optionalNumber(entry.current_interval_remaining_percent) !== undefined ||
-		numberOr(entry.current_interval_usage_count, 0) > 0
+		numberOr(entry.current_interval_usage_count, 0) > 0 ||
+		(optionalNumber(entry.current_interval_remaining_percent) ?? 0) > 0
 	);
 }
 

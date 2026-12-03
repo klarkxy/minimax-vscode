@@ -304,3 +304,24 @@ test('buildPoolTooltip: placeholders never render with a percent sign', () => {
 	assert.ok(mainStats.includes('∞'), mainStats);
 	assert.ok(!out.includes('∞%'), out);
 });
+
+// ---- renderQuota tooltip: zero countdown ----
+
+test('renderQuota: a zero countdown does not render a reset line', () => {
+	const state = {
+		key: 'set' as const,
+		usage: makeUsage({ currentPercentage: 54, currentTotal: 100, currentUsed: 54, currentResetText: '—' }),
+	};
+	const out = renderQuota(state, 'current', t('statusBar.plan.fiveHour'), undefined, '');
+	assert.match(out.text, /54%/);
+	assert.doesNotMatch(out.tooltip, /Resets in: —|重置: —/);
+});
+
+test('renderQuota: a real countdown still renders the reset line', () => {
+	const state = {
+		key: 'set' as const,
+		usage: makeUsage({ currentPercentage: 54, currentTotal: 100, currentUsed: 54, currentResetText: '2h 30m' }),
+	};
+	const out = renderQuota(state, 'current', t('statusBar.plan.fiveHour'), undefined, '');
+	assert.match(out.tooltip, /2h 30m/);
+});
