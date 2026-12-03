@@ -19,11 +19,10 @@ type Translations = Record<string, string>;
 
 const zh: Translations = {
 	// Model descriptions
-	'model.M3.detail': '原生多模态、1M 上下文 Frontier Coding 模型',
-	'model.M3-Priority.detail': 'M3 优先服务：响应更快、失败率更低（计费档位见 tooltip）',
+	'model.M4.detail': '3T 参数开源旗舰：1M 上下文、长程编码，思考深度可调',
+	'model.M3.detail': '历史模型：原生多模态、1M 上下文 Frontier Coding 模型',
+	'model.M3-Priority.detail': '历史模型 · M3 优先服务：响应更快、失败率更低（计费档位见 tooltip）',
 	'model.M3.1-Flash.detail': '新一代 Flash：原生多模态、1M 上下文 Frontier Coding 模型，思考深度可调',
-	'model.M2.7.detail': '开启模型的自我迭代（输出速度约 60 TPS）',
-	'model.M2.7-highspeed.detail': 'M2.7 极速版：效果不变，更快更敏捷（输出速度约 100 TPS）',
 	// Thinking mode — dropdown labels (rendered in Copilot Chat model picker)
 	'thinking.on': '开启',
 	'thinking.off': '关闭',
@@ -46,7 +45,7 @@ const zh: Translations = {
 	'm31m.toggledOff': 'M3 / M3-Priority 上下文已恢复为安全默认值 512K（`minimax.enableM31MContext = false`）。',
 	'm31m.warning.title': '开启 M3 / M3-Priority 1M 上下文窗口',
 	'm31m.warning.body':
-		'将把模型选择器中 **MiniMax-M3** 与 **MiniMax-M3-Priority** 的上下文窗口从安全默认值 512K 抬升至官方规格 1,000,000（**MiniMax-M3.1-Flash** 统一计价，默认就是 1M，不受此开关影响）。\n\n请确认以下条件均已满足：\n• 你的 MiniMax 账号已通过销售开通了 **>512K 输入层**——未开通时 API 会直接返回 HTTP 400。\n• 你清楚 >512K 部分按 **1.5 倍费率**（标准 M3）或 **3 倍费率**（M3-Priority）计费，具体以 picker tooltip 中显示的速率为准。\n• Token Plan 套餐内额度也按对应档位扣减。\n\n若不确定，可以先保持关闭；后续随时可调。',
+		'将把模型选择器中 **MiniMax-M3** 与 **MiniMax-M3-Priority** 的上下文窗口从安全默认值 512K 抬升至官方规格 1,000,000（**MiniMax-M4** 与 **MiniMax-M3.1-Flash** 统一计价，默认就是 1M，不受此开关影响）。\n\n请确认以下条件均已满足：\n• 你的 MiniMax 账号已通过销售开通了 **>512K 输入层**——未开通时 API 会直接返回 HTTP 400。\n• 你清楚 >512K 部分按 **1.5 倍费率**（标准 M3）或 **3 倍费率**（M3-Priority）计费，具体以 picker tooltip 中显示的速率为准。\n• Token Plan 套餐内额度也按对应档位扣减。\n\n若不确定，可以先保持关闭；后续随时可调。',
 	'm31m.warning.confirm': '我已了解，启用 1M',
 
 	// API Key
@@ -204,8 +203,11 @@ const zh: Translations = {
 	'statusBar.plan.resetsIn': '重置',
 	'statusBar.plan.activeKey': '当前 Key: {0}',
 	'statusBar.plan.activeMarker': ' ●当前',
-	'statusBar.plan.otherKeyCompact': '  {0}  5h {1}%  周 {2}%',
+	'statusBar.plan.otherKeyCompact': '  {0}  5h {1}  周 {2}',
 	'statusBar.plan.openDashboard': '点击打开 Dashboard 查看详情',
+	'statusBar.plan.noFiveHourWindow': '该套餐下的模型只消耗周额度，没有 5 小时窗口',
+	'statusBar.offPeak.text': '闲时 0.5×',
+	'statusBar.offPeak.tooltip': 'MiniMax 闲时时段（每日 23:00–次日 09:00，UTC+8）：在 MiniMax Code 内使用文本模型时，订阅额度按 0.5 倍扣除。\n本扩展发出的请求是否享受该优惠，以平台实际计费为准。',
 
 	// mmx-cli — the extension only copies the official install
 	// prompt to the clipboard. The user decides what to do next.
@@ -280,11 +282,10 @@ const zh: Translations = {
 
 const en: Translations = {
 	// Model descriptions
-	'model.M3.detail': 'Native multimodal, 1M context frontier coding model',
-	'model.M3-Priority.detail': 'M3 with priority access — faster response, lower failure rate (see tooltip for billing)',
+	'model.M4.detail': '3T-parameter open-weight flagship: 1M context, long-horizon coding, tunable thinking depth',
+	'model.M3.detail': 'Legacy: native multimodal, 1M context frontier coding model',
+	'model.M3-Priority.detail': 'Legacy: M3 with priority access — faster response, lower failure rate (see tooltip for billing)',
 	'model.M3.1-Flash.detail': 'Next-generation Flash: native multimodal, 1M context frontier coding model with tunable thinking depth',
-	'model.M2.7.detail': 'Self-iterating model (~60 TPS)',
-	'model.M2.7-highspeed.detail': 'M2.7 high-speed: same quality, faster',
 	// Thinking mode — toggle / status labels
 	'thinking.on': 'On',
 	'thinking.off': 'Off',
@@ -309,7 +310,7 @@ const en: Translations = {
 	'm31m.toggledOff': 'M3 / M3-Priority context window restored to the safe 512K default (`minimax.enableM31MContext = false`).',
 	'm31m.warning.title': 'Lift MiniMax-M3 / MiniMax-M3-Priority context window to 1M',
 	'm31m.warning.body':
-		'This raises the **MiniMax-M3** and **MiniMax-M3-Priority** entries in the model picker from the safe 512K default up to the official 1,000,000-token cap (**MiniMax-M3.1-Flash** is billed flat and already advertises 1M, so this switch leaves it as is).\n\nMake sure all of the following apply:\n• Your MiniMax account has been granted the **>512K input tier** by sales — without it the upstream API will return HTTP 400 for requests above 512K.\n• You understand that the >512K portion is billed at **1.5× the per-token rate** for standard M3 or **3× the per-token rate** for M3-Priority (see the rate shown in the picker tooltip, or the [pricing page](https://platform.minimax.io/docs/guides/pricing-paygo)).\n• Token Plan quota also deducts at the corresponding tier rate.\n\nIf unsure, leave it off — you can flip it on later at any time.',
+		'This raises the **MiniMax-M3** and **MiniMax-M3-Priority** entries in the model picker from the safe 512K default up to the official 1,000,000-token cap (**MiniMax-M4** and **MiniMax-M3.1-Flash** are billed flat and already advertise 1M, so this switch leaves them as is).\n\nMake sure all of the following apply:\n• Your MiniMax account has been granted the **>512K input tier** by sales — without it the upstream API will return HTTP 400 for requests above 512K.\n• You understand that the >512K portion is billed at **1.5× the per-token rate** for standard M3 or **3× the per-token rate** for M3-Priority (see the rate shown in the picker tooltip, or the [pricing page](https://platform.minimax.io/docs/pricing/overview)).\n• Token Plan quota also deducts at the corresponding tier rate.\n\nIf unsure, leave it off — you can flip it on later at any time.',
 	'm31m.warning.confirm': 'I understand, enable 1M',
 
 	// API Key
@@ -464,8 +465,11 @@ const en: Translations = {
 	'statusBar.plan.resetsIn': 'Resets in',
 	'statusBar.plan.activeKey': 'Active key: {0}',
 	'statusBar.plan.activeMarker': ' ● active',
-	'statusBar.plan.otherKeyCompact': '  {0}  5h {1}%  Wk {2}%',
+	'statusBar.plan.otherKeyCompact': '  {0}  5h {1}  Wk {2}',
 	'statusBar.plan.openDashboard': 'Click to open the dashboard for details',
+	'statusBar.plan.noFiveHourWindow': 'Models on this plan consume the weekly quota only — there is no 5-hour window',
+	'statusBar.offPeak.text': 'Off-peak 0.5×',
+	'statusBar.offPeak.tooltip': 'MiniMax off-peak hours (daily 23:00–09:00, UTC+8): text-model usage inside MiniMax Code deducts the subscription quota at 0.5×.\nWhether requests sent by this extension get the discount depends on the platform\'s actual billing.',
 
 	// mmx-cli — the extension only copies the official install
 	// prompt to the clipboard. The user decides what to do next.

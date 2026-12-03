@@ -37,6 +37,12 @@ export interface PlanUsage {
 	currentPercentage: number;
 	/** Human-readable description of when the current window resets. */
 	currentResetText: string;
+	/** `false` when no model entry reports a 5-hour window at all —
+	 *  M4 (and image / video) on the Go / Explore / Build tiers consume
+	 *  the weekly quota only. Renderers must show a placeholder instead
+	 *  of `0%`, which would read as "quota exhausted". Absent on
+	 *  payloads parsed before this field existed; treat as `true`. */
+	hasFiveHourWindow?: boolean;
 	/** Tokens used in the current weekly window. */
 	weeklyUsed: number;
 	/** Total tokens allowed in the current weekly window. */
@@ -57,9 +63,18 @@ export interface PlanUsage {
 
 export interface PlanModelInfo {
 	name: string;
+	/** 5-hour window numbers (all `0` for weekly-only entries). */
 	used: number;
 	total: number;
 	percentage: number;
+	/** Weekly-window numbers for the same entry. */
+	weeklyUsed?: number;
+	weeklyTotal?: number;
+	weeklyPercentage?: number;
+	weeklyUnlimited?: boolean;
+	/** `true` when the entry carries no 5-hour window (M4 / image /
+	 *  video on Go / Explore / Build). */
+	weeklyOnly?: boolean;
 }
 
 /** Per-source token view. Mirrors what the underlying `usageStore`

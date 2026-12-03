@@ -23,7 +23,8 @@ export type MiniMaxImageBlock = {
 };
 
 /**
- * Video block. M3 only (M2.x silently drops the part with a warning).
+ * Video block. M4 / M3 / M3.1-Flash only (text-only models silently
+ * drop the part with a warning).
  * The `source` mirrors `MiniMaxImageBlock` plus a third form
  * (`mm_file`) for Files-API references, per the MiniMax docs:
  *   - `base64` for inline uploads ≤ 50 MB
@@ -169,9 +170,9 @@ export interface StreamCallbacks {
  * Cost per million tokens, in the API account's billing currency.
  *
  * - `CNY` for `platform.minimaxi.com` (China) — scraped from
- *   https://platform.minimaxi.com/docs/guides/pricing-paygo
+ *   https://platform.minimaxi.com/docs/pricing/overview
  * - `USD` for `platform.minimax.io` (global) — scraped from
- *   https://platform.minimax.io/docs/guides/pricing-paygo
+ *   https://platform.minimax.io/docs/pricing/overview
  *
  * The UI picks the table based on the user's `minimax.apiBaseUrl` and
  * `vscode.env.language`; `null` means the price was not published in
@@ -188,7 +189,7 @@ export interface ModelPricing {
 
 export type PriceCategory = 'low' | 'medium' | 'high' | 'very_high';
 
-/** `output_config.effort` levels accepted by MiniMax-M3.1-Flash. */
+/** `output_config.effort` levels accepted by MiniMax-M4 and MiniMax-M3.1-Flash. */
 export const REASONING_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type ReasoningEffort = (typeof REASONING_EFFORT_LEVELS)[number];
 /** Upstream default when `output_config.effort` is omitted. */
@@ -245,8 +246,9 @@ export interface ModelDefinition {
 		/** `thinking.type` can be switched between `adaptive` and `disabled` (M3). */
 		supportsAdaptive: boolean;
 		/** Thinking is always on and its depth is tuned with
-		 *  `output_config.effort` (M3.1-Flash). Mutually exclusive with
-		 *  `supportsAdaptive`: such a model returns 400 for `disabled`. */
+		 *  `output_config.effort` (M4 / M3.1-Flash). Mutually exclusive
+		 *  with `supportsAdaptive`: such a model returns 400 for
+		 *  `disabled`. */
 		supportsEffort?: boolean;
 	};
 	pricing: ModelPricing;

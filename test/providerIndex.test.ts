@@ -147,8 +147,8 @@ test('dispose: is idempotent', () => {
 test('provideLanguageModelChatInformation: returns one entry per visible model when active', async () => {
 	const { context } = newContext();
 	const provider = new MiniMaxChatProvider(context as never);
-	mockConfig['minimax.visibleModels'] = ['MiniMax-M3', 'MiniMax-M2.7'];
-	// M3 + M2.7 are both registered; provider should emit both
+	mockConfig['minimax.visibleModels'] = ['MiniMax-M4', 'MiniMax-M3'];
+	// M4 + M3 are both registered; provider should emit both
 	// when there's an active key.
 	await context.secrets.store('minimax-vscode.apiKey', 'sk-test');
 	const infos = await provider.provideLanguageModelChatInformation(
@@ -158,14 +158,14 @@ test('provideLanguageModelChatInformation: returns one entry per visible model w
 	assert.ok(Array.isArray(infos));
 	assert.ok(infos.length >= 2);
 	const ids = infos.map((i) => i.id);
+	assert.ok(ids.includes('MiniMax-M4'));
 	assert.ok(ids.includes('MiniMax-M3'));
-	assert.ok(ids.includes('MiniMax-M2.7'));
 });
 
 test('provideLanguageModelChatInformation: honours visibleModels setting (drops others)', async () => {
 	const { context } = newContext();
 	const provider = new MiniMaxChatProvider(context as never);
-	// Hide M2.7.
+	// Hide everything except M3.
 	mockConfig['minimax.visibleModels'] = ['MiniMax-M3'];
 	await context.secrets.store('minimax-vscode.apiKey', 'sk-test');
 	const infos = await provider.provideLanguageModelChatInformation(

@@ -1040,6 +1040,47 @@ test('localCard: non-zero totals produce a conic-gradient', () => {
 	assert.match(out, /conic-gradient\(/);
 });
 
+test('tokenPlanSection: the off-peak badge only shows when there is quota data', () => {
+	const i18nWithBadge = {
+		...i18n(),
+		offPeakBadge: 'Off-peak 0.5×',
+		offPeakTitle: 'note',
+	} as unknown as I18nBundle;
+	// 23:00 UTC+8 → the window is open.
+	const now = new Date('2026-12-03T15:00:00Z');
+	const withData = tokenPlanSection(i18nWithBadge, makePlan(), undefined, undefined, now);
+	assert.match(withData, /Off-peak 0\.5×/);
+
+	const unconfigured = tokenPlanSection(
+		i18nWithBadge,
+		undefined,
+		{ k1: { label: 'main', isActive: true, source: 'unconfigured' } },
+		'active',
+		now,
+	);
+	assert.doesNotMatch(unconfigured, /Off-peak 0\.5×/);
+	assert.match(unconfigured, /Not configured/);
+});
+
+test('start: an error banner is not overwritten by the off-peak re-render', (t) => {
+	// The last good frame schedules a re-render at the next off-peak
+	// boundary; an error frame must cancel it.
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const w = setupFakeWindow();
+	try {
+		const vscode = { postMessage: () => {}, getState: () => null, setState: () => {} };
+		start({ vscode, root: w.root, updatedStamp: w.stamp, i18n: i18n(), win: makeFakeWin(w), doc: makeFakeDoc(w) });
+		w.messageHandlers[0]({ data: { type: 'data', payload: makeView() } });
+		assert.match(w.root.innerHTML, /Total/);
+		w.messageHandlers[0]({ data: { type: 'error', payload: { message: 'boom' } } });
+		assert.match(w.root.innerHTML, /boom/);
+		t.mock.timers.tick(25 * 60 * 60 * 1000);
+		assert.match(w.root.innerHTML, /boom/, 'the scheduled off-peak re-render must not repaint over the error banner');
+	} finally {
+		t.mock.timers.reset();
+	}
+});
+
 // ---- helpers --------------------------------------------------------
 
 function emptyBreakdown() {

@@ -192,7 +192,7 @@ export function getClaudeCodeRoutingConfig(): ClaudeCodeRoutingConfig {
 		port: Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : 4000,
 		passthroughUrl: config.get<string>('claudeCode.routing.passthroughUrl', '').trim(),
 		models: {
-			haiku: config.get<string>('claudeCode.routing.haikuModel', 'MiniMax-M3'),
+			haiku: config.get<string>('claudeCode.routing.haikuModel', 'MiniMax-M3.1-Flash'),
 			sonnet: config.get<string>('claudeCode.routing.sonnetModel', ''),
 			opus: config.get<string>('claudeCode.routing.opusModel', ''),
 		},
@@ -251,12 +251,15 @@ export function getClaudeCodePollIntervalMs(): number {
  * this allowlist before recording anything.
  */
 export const DEFAULT_CLAUDE_CODE_ALLOWED_MODELS: readonly string[] = [
+	'MiniMax-M4',
 	'MiniMax-M3.1-Flash',
 	// Retired preview id: still counted so historical Claude Code logs
 	// keep showing up in the dashboard.
 	'MiniMax-M3.1-Flash-Preview',
 	'MiniMax-M3',
 	'MiniMax-M3-Priority',
+	// Retired on 2026-11-18 upstream, but historical JSONL lines still
+	// name them and must keep counting.
 	'MiniMax-M2.7',
 	'MiniMax-M2.7-highspeed',
 	'MiniMax-M2.5',

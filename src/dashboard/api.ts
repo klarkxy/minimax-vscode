@@ -138,6 +138,38 @@ export async function fetchPlanUsage(
 	return { ok: true, usage };
 }
 
+/** `true` when a `model_remains` entry reports a 5-hour window.
+ *  Weekly-only entries (M4, image and video on the Go / Explore / Build
+ *  tiers) omit every `current_interval_*` field. */
+function hasFiveHourWindow(entry: Record<string, unknown>): boolean {
+	// The platform writes "not set" as `0` or an empty string for some
+	// numeric fields (the same convention `hasExpiry` handles), so a
+	// remaining percentage only proves a window when it is above zero.
+	// A genuinely exhausted window still reports a total / usage count.
+	return (
+		numberOr(entry.current_interval_total_count, 0) > 0 ||
+		numberOr(entry.current_interval_usage_count, 0) > 0 ||
+		(optionalNumber(entry.current_interval_remaining_percent) ?? 0) > 0
+	);
+}
+
+/** `true` when a `model_remains` entry reports weekly numbers. */
+function hasWeeklyWindow(entry: Record<string, unknown>): boolean {
+	return (
+		numberOr(entry.current_weekly_total_count, 0) > 0 ||
+		optionalNumber(entry.current_weekly_remaining_percent) !== undefined ||
+		numberOr(entry.current_weekly_usage_count, 0) > 0 ||
+		numberOr(entry.current_weekly_status, 0) !== 0
+	);
+}
+
+/** `true` when an entry carries a usable expiry timestamp. A `0` — or
+ *  an empty string that parses to `0` — means "not set" on the platform,
+ *  so it must not stop the fallback to another entry. */
+function hasExpiry(entry: Record<string, unknown>): boolean {
+	return (optionalNumber(entry.expiry_time) ?? 0) > 0;
+}
+
 /** Parse the platform's `coding_plan/remains` payload into our flat shape. */
 function parsePlanUsage(payload: unknown): PlanUsage | null {
 	if (!payload || typeof payload !== 'object') {
@@ -148,10 +180,30 @@ function parsePlanUsage(payload: unknown): PlanUsage | null {
 	if (!Array.isArray(modelRemains) || modelRemains.length === 0) {
 		return null;
 	}
-	const first = modelRemains[0] as Record<string, unknown>;
-	if (!first || typeof first !== 'object') {
+	const entries = modelRemains.filter(
+		(m): m is Record<string, unknown> => !!m && typeof m === 'object',
+	);
+	if (entries.length === 0) {
 		return null;
 	}
+	// `entries[0]` is not necessarily the entry that reports the 5-hour
+	// window: weekly-only entries (M4 / image / video) carry no
+	// `current_interval_*` fields, so reading them as the account-level
+	// 5h quota would show "5h 0%". Prefer an entry that has one.
+	const fiveHourEntry = entries.find(hasFiveHourWindow);
+	const first = fiveHourEntry ?? entries[0];
+	// Keep the account-level reading internally consistent: take the
+	// weekly numbers and the expiry from the same entry as the 5-hour
+	// numbers whenever it reports them, and fall back to another entry
+	// only when it does not. Mixing one entry's weekly percentage with
+	// another's 5-hour percentage would render a quota that does not
+	// exist, and an expiry that lives on another entry would vanish.
+	const weeklySource = hasWeeklyWindow(first)
+		? first
+		: (entries.find(hasWeeklyWindow) ?? first);
+	const expirySource = hasExpiry(first)
+		? first
+		: (entries.find(hasExpiry) ?? first);
 
 	const totalCount = numberOr(first.current_interval_total_count, 0);
 	const remainingPct = optionalNumber(first.current_interval_remaining_percent);
@@ -165,15 +217,15 @@ function parsePlanUsage(payload: unknown): PlanUsage | null {
 		: 0;
 	const currentResetText = formatRemainingMs(numberOr(first.remains_time, 0));
 
-	const weeklyTotal = numberOr(first.current_weekly_total_count, 0);
-	const weeklyRemainingPct = optionalNumber(first.current_weekly_remaining_percent);
+	const weeklyTotal = numberOr(weeklySource.current_weekly_total_count, 0);
+	const weeklyRemainingPct = optionalNumber(weeklySource.current_weekly_remaining_percent);
 	const weeklyPercentage = weeklyRemainingPct !== undefined
 		? Math.round(100 - weeklyRemainingPct)
 		: weeklyTotal > 0
-			? Math.floor((numberOr(first.current_weekly_usage_count, 0) / weeklyTotal) * 100)
+			? Math.floor((numberOr(weeklySource.current_weekly_usage_count, 0) / weeklyTotal) * 100)
 			: 0;
-	const weeklyUsed = numberOr(first.current_weekly_usage_count, 0);
-	const weeklyStatus = numberOr(first.current_weekly_status, 0);
+	const weeklyUsed = numberOr(weeklySource.current_weekly_usage_count, 0);
+	const weeklyStatus = numberOr(weeklySource.current_weekly_status, 0);
 	// A weekly quota is treated as unlimited when EITHER:
 	//   - the platform explicitly reports `current_weekly_status === 3`
 	//     (see `WeeklyStatus.Unlimited`), OR
@@ -186,9 +238,9 @@ function parsePlanUsage(payload: unknown): PlanUsage | null {
 		(weeklyTotal === 0 && weeklyRemainingPct === undefined);
 	const weeklyResetText = weeklyUnlimited
 		? 'unlimited'
-		: formatRemainingMs(numberOr(first.weekly_remains_time, 0));
+		: formatRemainingMs(numberOr(weeklySource.weekly_remains_time, 0));
 
-	const expiryTimestamp = optionalNumber(first.expiry_time);
+	const expiryTimestamp = optionalNumber(expirySource.expiry_time);
 	const expiry = expiryTimestamp
 		? formatExpiry(new Date(expiryTimestamp))
 		: undefined;
@@ -204,20 +256,36 @@ function parsePlanUsage(payload: unknown): PlanUsage | null {
 					? Math.round((numberOr(m.current_interval_usage_count, 0) / total) * 100)
 					: 0;
 			const used = total > 0 ? Math.round((total * pct) / 100) : 0;
+			const wTotal = numberOr(m.current_weekly_total_count, 0);
+			const wRemPct = optionalNumber(m.current_weekly_remaining_percent);
+			const wStatus = numberOr(m.current_weekly_status, 0);
 			return {
 				name: stringOr(m.model_name, 'unknown'),
 				used,
 				total,
 				percentage: pct,
+				weeklyUsed: numberOr(m.current_weekly_usage_count, 0),
+				weeklyTotal: wTotal,
+				weeklyPercentage: wRemPct !== undefined
+					? Math.round(100 - wRemPct)
+					: wTotal > 0
+						? Math.floor((numberOr(m.current_weekly_usage_count, 0) / wTotal) * 100)
+						: 0,
+				weeklyUnlimited:
+					wStatus === WeeklyStatus.Unlimited ||
+					(wTotal === 0 && wRemPct === undefined),
+				weeklyOnly: !hasFiveHourWindow(m),
 			};
 		});
 
+	const hasFiveHour = fiveHourEntry !== undefined;
 	return {
 		modelName: stringOr(first.model_name, 'MiniMax'),
-		currentUsed,
-		currentTotal: totalCount,
-		currentPercentage: usedPercentage,
-		currentResetText,
+		currentUsed: hasFiveHour ? currentUsed : 0,
+		currentTotal: hasFiveHour ? totalCount : 0,
+		currentPercentage: hasFiveHour ? usedPercentage : 0,
+		currentResetText: hasFiveHour ? currentResetText : '—',
+		hasFiveHourWindow: hasFiveHour,
 		weeklyUsed,
 		weeklyTotal,
 		weeklyPercentage,

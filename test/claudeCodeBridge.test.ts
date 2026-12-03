@@ -157,7 +157,7 @@ describe('ClaudeCodeBridge env handling', () => {
 
 		const env = managedEnv();
 		assert.match(env.ANTHROPIC_BASE_URL, new RegExp(`^http://127\\.0\\.0\\.1:${port}/[\\w-]{32}$`));
-		assert.equal(env.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'MiniMax-M3');
+		assert.equal(env.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'MiniMax-M3.1-Flash');
 		assert.equal(env.ANTHROPIC_DEFAULT_OPUS_MODEL, 'claude-opus-custom', 'unrouted tiers are left alone');
 		assert.equal(collection.vars.get('ANTHROPIC_BASE_URL')?.value, env.ANTHROPIC_BASE_URL);
 		assert.deepEqual(mockConfig[ENV], USER_ENV, 'the shared setting is never written');

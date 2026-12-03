@@ -113,20 +113,27 @@ test('M3-Priority picker tracks the same toggle-driven labels', () => {
 	assert.equal(displayedContextSize(on.maxInputTokens, on.maxOutputTokens), '1M');
 });
 
-test('M2.7 / M2.7 (High-Speed) display "205K" — matches the official 204_800 input cap', () => {
-	// M2.7 context = 204_800. maxOutputTokens is 0 (same display-only
-	// workaround as M3 — see the M3 test for the rationale), so the
-	// Manage Models column shows formatTokenCount(204_800) = "205K".
-	const expected = '205K';
-	for (const id of ['MiniMax-M2.7', 'MiniMax-M2.7-highspeed']) {
+test('M4 / M3.1-Flash display "1M" — flat pricing, full 1M window', () => {
+	// Both are billed flat across the whole window, so the picker
+	// advertises the official 1,000,000-token cap. maxOutputTokens is 0
+	// (same display-only workaround as M3), so the Manage Models column
+	// shows formatTokenCount(1_000_000) = "1M".
+	for (const id of ['MiniMax-M4', 'MiniMax-M3.1-Flash']) {
 		const m = findModelById(id)!;
-		assert.ok(m);
+		assert.ok(m, `${id} missing from registry`);
 		assert.equal(
 			displayedContextSize(m.maxInputTokens, m.maxOutputTokens),
-			expected,
-			`${id} context-size column must read "${expected}"`,
+			'1M',
+			`${id} context-size column must read "1M"`,
 		);
 	}
+});
+
+test('retired M2.7 ids are no longer registered', () => {
+	// Retired upstream on 2026-11-18; `runtime/legacyModelIds.ts`
+	// rewrites them to M3.1-Flash in the user's settings.
+	assert.equal(findModelById('MiniMax-M2.7'), undefined);
+	assert.equal(findModelById('MiniMax-M2.7-highspeed'), undefined);
 });
 
 test('maxOutputTokens stays 0 on every M3 family entry (display-only workaround)', () => {

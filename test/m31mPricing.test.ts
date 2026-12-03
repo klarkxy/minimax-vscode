@@ -113,15 +113,29 @@ test('USD pricing follows the same rule: 1M toggle does not change the picker ra
 	}
 });
 
-test('M2.7 family is unaffected by the 1M toggle (no pricing tier split exists)', () => {
+test('M4 is unaffected by the 1M toggle and keeps its flat CNY rate', () => {
 	setM31MContext(true);
-	const m27 = findModelById('MiniMax-M2.7', CNY_BASE_URL);
-	const m27hs = findModelById('MiniMax-M2.7-highspeed', CNY_BASE_URL);
-	assert.ok(m27 && m27hs);
-	assert.equal(m27!.maxInputTokens, 204_800);
-	assert.equal(m27!.pricing.input, 2.1);
-	assert.equal(m27hs!.maxInputTokens, 204_800);
-	assert.equal(m27hs!.pricing.input, 4.2);
+	const m4 = findModelById('MiniMax-M4', CNY_BASE_URL);
+	assert.ok(m4);
+	assert.equal(m4!.maxInputTokens, 1_000_000);
+	assert.equal(m4!.pricing.input, 5);
+	assert.equal(m4!.pricing.output, 20);
+	assert.equal(m4!.pricing.cacheRead, 0.3);
+});
+
+test('M4 USD pricing matches the international pricing page', () => {
+	const saved = env.language;
+	env.language = 'en';
+	try {
+		const m4 = findModelById('MiniMax-M4', USD_BASE_URL);
+		assert.ok(m4);
+		assert.deepEqual(
+			[m4!.pricing.input, m4!.pricing.output, m4!.pricing.cacheRead, m4!.pricing.currency],
+			[0.8, 3.1, 0.05, 'USD'],
+		);
+	} finally {
+		env.language = saved;
+	}
 });
 
 test('M3 picker tooltip announces the >512K per-token rate when the toggle is on', () => {

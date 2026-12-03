@@ -2,6 +2,20 @@
 
 > 英文版见 [CHANGELOG.md](./CHANGELOG.md)。
 
+## 未发布
+
+### 新增 — MiniMax M4
+
+- **新增 picker 条目：`MiniMax M4`（`MiniMax-M4`）。** 3T 参数开源旗舰，1M 上下文，原生图片 + 视频输入，思考始终开启，深度在 picker 里选（`low` / `medium` / `high` / `xhigh` / `max`，默认 `max`，以 `output_config.effort` 发送）。全窗口统一计价：每百万 token $0.80 / $3.10 / $0.05（中国站 ¥5.00 / ¥20.00 / ¥0.30），因此 picker 默认显示 1M，`minimax.enableM31MContext` 不作用于它。
+- **闲时徽标。** 状态栏与面板会显示 MiniMax 闲时时段（每日 23:00–次日 09:00，UTC+8）是否开启。该时段内在 MiniMax Code 里使用文本模型，订阅额度按 0.5 倍扣除；徽标只陈述时段，实际扣减以平台为准。时段按固定 UTC+8 偏移计算，不受本机时区影响；面板打开时会自己在边界重绘。
+
+### 变更 — M2.7 / M2.7-highspeed 退役
+
+- **`MiniMax-M2.7` 与 `MiniMax-M2.7-highspeed` 退出 picker。** 两者已于 2026-11-18 在上游退役（按量请求直接失败，M Plan 请求自动路由到 M3.1-Flash）。`minimax.visibleModels`、`minimax.sampling`、`minimax.claudeCode.routing.*Model` 以及 `chat.utilitySmallModel` / `chat.utilityModel` 里残留的 id 会在启动时改写为 M3.1-Flash，覆盖用户、工作区与文件夹三级作用域。`minimax.modelIdOverrides` 与 `minimax.experimental.modelDefPresets` 的条目**不会**被改绑（它们的值是为 M2.7 写的），`minimax.claudeCode.allowedModels` 保留旧 id，历史 Claude Code 日志照常统计。Claude Code 代理会把手动设置的 `MiniMax-M2.7` / `MiniMax-M2.7-highspeed` 改写为 `MiniMax-M3.1-Flash`。
+- **Claude Code Haiku 档默认改为 `MiniMax-M3.1-Flash`**（原为 `MiniMax-M3`）。显式设置过该档位的用户保持原选择。
+- **代理会归一化「强制思考」模型的请求。** 对 M4 / M3.1-Flash 把 `thinking` 改写为 `{ type: "adaptive" }`、`temperature` 固定为 1 并去掉 `top_p`，因为上游对 `disabled` 会返回 HTTP 400。
+- **Token Plan 读取在多个 `model_remains` 条目之间保持一致。** 只有周额度的条目（M4 / 图片 / 视频在 Go、Explore、Build 档）不带 5 小时字段，账户级 5 小时额度取自带该字段的条目，周额度与到期时间也优先取同一条；完全没有 5 小时窗口的账户显示占位符而不是 `0%`。
+
 ## 2.7.0 — 2026-10-31
 
 ### 变更 — M3.1 Flash 正式版（#15）
