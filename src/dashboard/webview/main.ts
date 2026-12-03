@@ -22,6 +22,7 @@
 // the real globals.
 
 import { escapeHtml } from '../template';
+import { isOffPeak } from '../offPeak';
 
 declare function acquireVsCodeApi(): VsCodeApi;
 
@@ -109,6 +110,12 @@ export interface I18nBundle {
 	planKeyRegion: (region: string) => string;
 	planSourceUnsupported: string;
 	planSourceNoData: string;
+	/** 5-hour card when the plan reports no 5-hour window at all. */
+	fieldFiveHourNone?: string;
+	fieldFiveHourNoneNote?: string;
+	/** Off-peak badge (23:00–09:00 UTC+8, subscription quota at 0.5×). */
+	offPeakBadge?: string;
+	offPeakTitle?: string;
 }
 
 export interface UsageBreakdown {
@@ -143,6 +150,9 @@ export interface PlanSection {
 	currentResetText: string;
 	currentTotal: number;
 	currentUsed: number;
+	/** `false` when the plan reports no 5-hour window (weekly-only
+	 *  models such as M4). Absent = unknown, render the 5h card. */
+	hasFiveHourWindow?: boolean;
 	weeklyPercentage: number;
 	weeklyUnlimited: boolean;
 	weeklyResetText: string;
@@ -453,13 +463,31 @@ function planUnlimitedBar(): string {
 	return '<div class="progress rainbow"><div class="fill" style="width: 100%"></div></div>';
 }
 
+/** Badge shown while MiniMax's off-peak window (23:00–09:00 UTC+8) is
+ *  open. Pure; `now` is injectable so tests can pin the clock. */
+export function offPeakBadgeHtml(i18n: I18nBundle, now: Date = new Date()): string {
+	if (!isOffPeak(now)) return '';
+	const label = i18n.offPeakBadge ?? 'Off-peak 0.5×';
+	const title = i18n.offPeakTitle ?? '';
+	return '<span class="reset-pill"' + (title ? ' title="' + escapeHtml(title) + '"' : '') + '>' +
+		escapeHtml(label) + '</span>';
+}
+
+function planHeading(i18n: I18nBundle, now?: Date): string {
+	return '<h2>' + escapeHtml(i18n.planSectionTitle) + offPeakBadgeHtml(i18n, now) + '</h2>';
+}
+
 function renderPlanCards(i18n: I18nBundle, p: PlanSection): string {
 	const cardWithReset = (title: string, pct: number, resetText: string) =>
 		'<div class="card"><h3>' +
 		'<span>' + escapeHtml(title) + '</span>' +
 		'<span class="reset-pill">' + escapeHtml(resetText) + '</span>' +
 		'</h3>' + planBar(pct) + '</div>';
-	const currentCard = cardWithReset(p.modelName + ' · 5h', p.currentPercentage, p.currentResetText);
+	const currentCard = p.hasFiveHourWindow === false
+		? '<div class="card"><h3><span>' + escapeHtml(i18n.fieldFiveHourNone ?? '5h') + '</span>' +
+			'<span class="reset-pill">—</span></h3>' +
+			'<div class="kv"><span class="dim">' + escapeHtml(i18n.fieldFiveHourNoneNote ?? '') + '</span></div></div>'
+		: cardWithReset(p.modelName + ' · 5h', p.currentPercentage, p.currentResetText);
 	const weeklyCard = p.weeklyUnlimited
 		? '<div class="card"><h3><span>' + escapeHtml(i18n.fieldWeekly) + '</span>' +
 			'<span class="reset-pill">∞</span></h3>' + planUnlimitedBar() + '</div>'
@@ -489,6 +517,7 @@ export function tokenPlanSection(
 	plan: PlanSection | undefined,
 	allKeyPlans: Record<string, KeyPlanSnapshot> | undefined,
 	selectedKeyId: string | undefined,
+	now?: Date,
 ): string {
 
 	// Build the key selector row: a set of small pill buttons.
@@ -533,7 +562,7 @@ export function tokenPlanSection(
 		if (!snapshot && sel === 'active' && plan) {
 			// Fallback: no multi-key snapshot yet, but we have legacy plan data
 			return (
-				'<section id="token-plan-section"><h2>' + escapeHtml(i18n.planSectionTitle) + '</h2>' +
+				'<section id="token-plan-section">' + planHeading(i18n, now) +
 				selectorHtml +
 				renderPlanCards(i18n, plan) +
 				'</section>'
@@ -541,7 +570,7 @@ export function tokenPlanSection(
 		}
 		if (snapshot && snapshot.source === 'ok' && snapshot.usage) {
 			return (
-				'<section id="token-plan-section"><h2>' + escapeHtml(i18n.planSectionTitle) + '</h2>' +
+				'<section id="token-plan-section">' + planHeading(i18n, now) +
 				selectorHtml +
 				renderPlanCards(i18n, snapshot.usage) +
 				'</section>'
@@ -549,7 +578,7 @@ export function tokenPlanSection(
 		}
 		if (snapshot && snapshot.source === 'loading') {
 			return (
-				'<section id="token-plan-section"><h2>' + escapeHtml(i18n.planSectionTitle) + '</h2>' +
+				'<section id="token-plan-section">' + planHeading(i18n, now) +
 				selectorHtml +
 				'<div class="banner">' + escapeHtml(i18n.platformLoading) + '</div>' +
 				'</section>'
@@ -557,7 +586,7 @@ export function tokenPlanSection(
 		}
 		if (snapshot && snapshot.source === 'unsupported') {
 			return (
-				'<section id="token-plan-section"><h2>' + escapeHtml(i18n.planSectionTitle) + '</h2>' +
+				'<section id="token-plan-section">' + planHeading(i18n, now) +
 				selectorHtml +
 				'<div class="banner">' + escapeHtml(i18n.planSourceUnsupported) + '</div>' +
 				'</section>'
@@ -566,7 +595,7 @@ export function tokenPlanSection(
 		if (snapshot && snapshot.source === 'error') {
 			const detail = snapshot.error ? ' — ' + escapeHtml(snapshot.error) : '';
 			return (
-				'<section id="token-plan-section"><h2>' + escapeHtml(i18n.planSectionTitle) + '</h2>' +
+				'<section id="token-plan-section">' + planHeading(i18n, now) +
 				selectorHtml +
 				'<div class="banner">' + escapeHtml(i18n.platformUnavailable) + detail + '</div>' +
 				'</section>'
@@ -574,7 +603,7 @@ export function tokenPlanSection(
 		}
 		if (snapshot && snapshot.source === 'unconfigured') {
 			return (
-				'<section id="token-plan-section"><h2>' + escapeHtml(i18n.planSectionTitle) + '</h2>' +
+				'<section id="token-plan-section">' + planHeading(i18n, now) +
 				selectorHtml +
 				'<div class="banner">' + escapeHtml(i18n.platformUnconfigured) + '</div>' +
 				'</section>'
@@ -582,7 +611,7 @@ export function tokenPlanSection(
 		}
 		// Key exists in allKeyPlans but has no usage data yet
 		return (
-			'<section id="token-plan-section"><h2>' + escapeHtml(i18n.planSectionTitle) + '</h2>' +
+			'<section id="token-plan-section">' + planHeading(i18n, now) +
 			selectorHtml +
 			'<div class="banner">' + escapeHtml(i18n.planSourceNoData) + '</div>' +
 			'</section>'
@@ -592,7 +621,7 @@ export function tokenPlanSection(
 	// No allKeyPlans: fall back to legacy single-plan rendering.
 	if (!plan) return platformBanner(i18n, { plan: 'loading', copilot: 'ok', claudeCode: 'ok' });
 	return (
-		'<section id="token-plan-section"><h2>' + escapeHtml(i18n.planSectionTitle) + '</h2>' +
+		'<section id="token-plan-section">' + planHeading(i18n, now) +
 		renderPlanCards(i18n, plan) +
 		'</section>'
 	);
@@ -600,10 +629,10 @@ export function tokenPlanSection(
 
 /** @deprecated Use `tokenPlanSection` for multi-key support. Kept
  *  for backward compatibility with the `platformBanner` flow. */
-export function platformSection(i18n: I18nBundle, plan: PlanSection | undefined): string {
+export function platformSection(i18n: I18nBundle, plan: PlanSection | undefined, now?: Date): string {
 	if (!plan) return '';
 	return (
-		'<section><h2>' + escapeHtml(i18n.planSectionTitle) + '</h2>' +
+		'<section>' + planHeading(i18n, now) +
 		renderPlanCards(i18n, plan) +
 		'</section>'
 	);

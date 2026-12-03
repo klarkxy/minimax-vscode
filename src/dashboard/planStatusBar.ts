@@ -1,8 +1,10 @@
 // Status-bar items that mirror the dashboard's Token Plan section.
 //
-// Two items live next to the existing "MiniMax 1.2k" usage counter:
+// Two quota items live next to the existing "MiniMax 1.2k" usage counter:
 //   $(bolt) 5h 73%   — 5-hour reset window, remaining %
 //   $(calendar) Week 11% — weekly limit, remaining %
+// plus an off-peak badge that is only visible while MiniMax's
+// 23:00–09:00 (UTC+8) window is open.
 //
 // Both items are fed by the shared `PlanCache` so they don't add any
 // extra HTTP traffic on top of the dashboard's own polling. When the
@@ -11,6 +13,7 @@
 
 import * as vscode from 'vscode';
 import { t } from '../i18n';
+import { isOffPeak, msUntilOffPeakChange } from './offPeak';
 import type { PlanCache } from './aggregator';
 import type { PlanUsage } from './types';
 
@@ -124,7 +127,9 @@ export function buildPoolTooltip(
 		lines.push(`★ ${label}  ${activeEntry.region}`);
 		if (snap?.usage) {
 			const u = snap.usage;
-			const fiveH = u.currentPercentage != null ? `${u.currentPercentage}%` : '?';
+			const fiveH = u.hasFiveHourWindow === false
+				? '—'
+				: u.currentPercentage != null ? `${u.currentPercentage}%` : '?';
 			const wk = u.weeklyUnlimited ? '∞' : u.weeklyPercentage != null ? `${u.weeklyPercentage}%` : '?';
 			const reset = u.currentResetText ? `  ${t('statusBar.plan.resetsIn')} ${u.currentResetText}` : '';
 			lines.push(`  5h ${fiveH}  ${t('statusBar.plan.weekly')} ${wk}${reset}`);
@@ -138,7 +143,9 @@ export function buildPoolTooltip(
 		const snap = allSnaps?.get(entry.id);
 		if (snap?.usage) {
 			const u = snap.usage;
-			const fiveH = u.currentPercentage != null ? String(u.currentPercentage) : '?';
+			const fiveH = u.hasFiveHourWindow === false
+				? '—'
+				: u.currentPercentage != null ? String(u.currentPercentage) : '?';
 			const wk = u.weeklyUnlimited ? '∞' : u.weeklyPercentage != null ? String(u.weeklyPercentage) : '?';
 			lines.push(t('statusBar.plan.otherKeyCompact', entry.name, fiveH, wk));
 		} else {
@@ -172,6 +179,16 @@ export function renderQuota(
 	}
 
 	const plan = state.usage;
+	// Weekly-only plans (e.g. an account whose only model is M4) report
+	// no 5-hour window at all. "0%" would read as "quota exhausted", so
+	// we render the em-dash placeholder with an explanatory tooltip.
+	if (key === 'current' && plan.hasFiveHourWindow === false) {
+		return {
+			text: `${label} —`,
+			tooltip: t('statusBar.plan.noFiveHourWindow'),
+			color: undefined,
+		};
+	}
 	const usedPct = usedPctOf(plan, key);
 	if (usedPct == null) {
 		// Weekly-unlimited branch. The platform returns no usage percent here,
@@ -220,12 +237,16 @@ export function renderQuota(
 export function createPlanStatusBar(deps: PlanStatusBarDeps): PlanStatusBar {
 	const fiveHour = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 60);
 	const weekly = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 59);
+	const offPeak = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 58);
 	fiveHour.command = SHOW_COMMAND;
 	weekly.command = SHOW_COMMAND;
+	offPeak.command = SHOW_COMMAND;
 	fiveHour.name = 'MiniMax Token Plan (5h)';
 	weekly.name = 'MiniMax Token Plan (weekly)';
+	offPeak.name = 'MiniMax off-peak window';
 
 	let lastKey: KeyState = 'unknown';
+	let offPeakTimer: ReturnType<typeof setTimeout> | undefined;
 
 	function poolTooltip(): string {
 		return buildPoolTooltip(deps.getKeyPool?.(), deps.getActiveKeyLabel?.(), deps.cache.readAll());
@@ -254,6 +275,34 @@ export function createPlanStatusBar(deps: PlanStatusBarDeps): PlanStatusBar {
 		weekly.tooltip = week.tooltip;
 		weekly.color = week.color;
 		weekly.show();
+
+		renderOffPeak();
+	}
+
+	/**
+	 * Off-peak badge. MiniMax deducts subscription quota at 0.5× for
+	 * text-model usage inside MiniMax Code during 23:00–09:00 (UTC+8).
+	 * The window is evaluated server-side, so there is nothing to send —
+	 * we only surface the state, and the tooltip is explicit that the
+	 * documented discount is for MiniMax Code rather than promised here.
+	 */
+	function renderOffPeak(): void {
+		if (lastKey === 'set' && isOffPeak()) {
+			offPeak.text = t('statusBar.offPeak.text');
+			offPeak.tooltip = t('statusBar.offPeak.tooltip');
+			offPeak.show();
+		} else {
+			offPeak.hide();
+		}
+		if (offPeakTimer) clearTimeout(offPeakTimer);
+		const timer: ReturnType<typeof setTimeout> = setTimeout(
+			() => render(),
+			msUntilOffPeakChange() + 1000,
+		);
+		// The badge must never keep the host process (or a test runner)
+		// alive just to flip at the next window boundary.
+		(timer as unknown as { unref?: () => void }).unref?.();
+		offPeakTimer = timer;
 	}
 
 	const subscription = deps.cache.subscribe(() => {
@@ -276,8 +325,10 @@ export function createPlanStatusBar(deps: PlanStatusBarDeps): PlanStatusBar {
 		},
 		dispose() {
 			subscription.dispose();
+			if (offPeakTimer) clearTimeout(offPeakTimer);
 			fiveHour.dispose();
 			weekly.dispose();
+			offPeak.dispose();
 		},
 	};
 	return handle;

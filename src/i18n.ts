@@ -19,11 +19,10 @@ type Translations = Record<string, string>;
 
 const zh: Translations = {
 	// Model descriptions
-	'model.M3.detail': '原生多模态、1M 上下文 Frontier Coding 模型',
-	'model.M3-Priority.detail': 'M3 优先服务：响应更快、失败率更低（计费档位见 tooltip）',
+	'model.M4.detail': '3T 参数开源旗舰：1M 上下文、长程编码，思考深度可调',
+	'model.M3.detail': '历史模型：原生多模态、1M 上下文 Frontier Coding 模型',
+	'model.M3-Priority.detail': '历史模型 · M3 优先服务：响应更快、失败率更低（计费档位见 tooltip）',
 	'model.M3.1-Flash.detail': '新一代 Flash：原生多模态、1M 上下文 Frontier Coding 模型，思考深度可调',
-	'model.M2.7.detail': '开启模型的自我迭代（输出速度约 60 TPS）',
-	'model.M2.7-highspeed.detail': 'M2.7 极速版：效果不变，更快更敏捷（输出速度约 100 TPS）',
 	// Thinking mode — dropdown labels (rendered in Copilot Chat model picker)
 	'thinking.on': '开启',
 	'thinking.off': '关闭',
@@ -206,6 +205,9 @@ const zh: Translations = {
 	'statusBar.plan.activeMarker': ' ●当前',
 	'statusBar.plan.otherKeyCompact': '  {0}  5h {1}%  周 {2}%',
 	'statusBar.plan.openDashboard': '点击打开 Dashboard 查看详情',
+	'statusBar.plan.noFiveHourWindow': '该套餐下的模型只消耗周额度，没有 5 小时窗口',
+	'statusBar.offPeak.text': '闲时 0.5×',
+	'statusBar.offPeak.tooltip': 'MiniMax 闲时时段（每日 23:00–次日 09:00，UTC+8）：在 MiniMax Code 内使用文本模型时，订阅额度按 0.5 倍扣除。\n本扩展发出的请求是否享受该优惠，以平台实际计费为准。',
 
 	// mmx-cli — the extension only copies the official install
 	// prompt to the clipboard. The user decides what to do next.
@@ -280,11 +282,10 @@ const zh: Translations = {
 
 const en: Translations = {
 	// Model descriptions
-	'model.M3.detail': 'Native multimodal, 1M context frontier coding model',
-	'model.M3-Priority.detail': 'M3 with priority access — faster response, lower failure rate (see tooltip for billing)',
+	'model.M4.detail': '3T-parameter open-weight flagship: 1M context, long-horizon coding, tunable thinking depth',
+	'model.M3.detail': 'Legacy: native multimodal, 1M context frontier coding model',
+	'model.M3-Priority.detail': 'Legacy: M3 with priority access — faster response, lower failure rate (see tooltip for billing)',
 	'model.M3.1-Flash.detail': 'Next-generation Flash: native multimodal, 1M context frontier coding model with tunable thinking depth',
-	'model.M2.7.detail': 'Self-iterating model (~60 TPS)',
-	'model.M2.7-highspeed.detail': 'M2.7 high-speed: same quality, faster',
 	// Thinking mode — toggle / status labels
 	'thinking.on': 'On',
 	'thinking.off': 'Off',
@@ -466,6 +467,9 @@ const en: Translations = {
 	'statusBar.plan.activeMarker': ' ● active',
 	'statusBar.plan.otherKeyCompact': '  {0}  5h {1}%  Wk {2}%',
 	'statusBar.plan.openDashboard': 'Click to open the dashboard for details',
+	'statusBar.plan.noFiveHourWindow': 'Models on this plan consume the weekly quota only — there is no 5-hour window',
+	'statusBar.offPeak.text': 'Off-peak 0.5×',
+	'statusBar.offPeak.tooltip': 'MiniMax off-peak hours (daily 23:00–09:00, UTC+8): text-model usage inside MiniMax Code deducts the subscription quota at 0.5×.\nWhether requests sent by this extension get the discount depends on the platform\'s actual billing.',
 
 	// mmx-cli — the extension only copies the official install
 	// prompt to the clipboard. The user decides what to do next.

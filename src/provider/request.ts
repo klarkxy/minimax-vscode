@@ -126,7 +126,7 @@ export async function prepareChatRequest({
 	// `provider/models.ts` for how the choice is read out of
 	// `options.modelConfiguration[THINKING_ENABLED_KEY]`.
 	const thinkingEffort = getConfiguredThinkingEffort(modelInfo.id, options as ModelConfigurationOptions);
-	// M3.1-Flash: thinking is always on and its depth rides on
+	// M4 / M3.1-Flash: thinking is always on and its depth rides on
 	// `output_config.effort`. It is applied after the user presets so
 	// the picker dropdown stays the single source of truth.
 	const reasoningEffort = getConfiguredReasoningEffort(modelInfo.id, options as ModelConfigurationOptions);
@@ -399,8 +399,8 @@ export function buildThinkingPayload(
 	if (!modelDef?.capabilities.thinking) {
 		return undefined;
 	}
-	// M3.1-Flash always thinks and answers `disabled` with HTTP 400,
-	// so it always gets `adaptive`; depth goes via `output_config`.
+	// M4 / M3.1-Flash always think and answer `disabled` with HTTP 400,
+	// so they always get `adaptive`; depth goes via `output_config`.
 	if (modelDef.thinking.supportsEffort) {
 		return { type: 'adaptive' };
 	}
@@ -615,10 +615,10 @@ function enforceInlineAttachmentSizeLimits(converted: ConvertedConversation): vo
 
 /**
  * Per-model request-body caps from the MiniMax Anthropic-API docs. The
- * picker models that accept inline media (M3.1-Flash and the M3 family,
- * plus M2.7 / M2.7-highspeed)
- * are subject to the 64 MB ceiling. The 32 MB fallback covers callers
- * that still point at historical models via `modelIdOverrides`.
+ * picker models that accept inline media (M4, M3.1-Flash and the M3
+ * family) are subject to the 64 MB ceiling, as are the retired M2.7 ids
+ * when a caller still routes to them through `modelIdOverrides`. The
+ * 32 MB fallback covers every other id.
  *
  * `modelId` is the *resolved* API model id (the value sent in the
  * request body), not the picker id — see the call site above. That
@@ -632,8 +632,11 @@ function MAX_REQUEST_BODY_BYTES_FOR_MODEL(modelId: string): number {
 	// `MiniMax-M3-Priority` resolves to `MiniMax-M3` via the
 	// registry's `apiModelId`, so it does not need a separate branch.
 	if (
+		modelId === 'MiniMax-M4' ||
 		modelId === 'MiniMax-M3' ||
 		modelId === 'MiniMax-M3.1-Flash' ||
+		// Retired upstream, but still reachable through
+		// `minimax.modelIdOverrides` for users pointing at a proxy.
 		modelId === 'MiniMax-M2.7' ||
 		modelId === 'MiniMax-M2.7-highspeed'
 	) return 64 * 1024 * 1024;
@@ -642,8 +645,8 @@ function MAX_REQUEST_BODY_BYTES_FOR_MODEL(modelId: string): number {
 
 /**
  * Per-attachment caps from the MiniMax Anthropic-API docs. The picker
- * models that accept inline media (M3, M2.7, M2.7-highspeed) share
- * these caps, so the constants here are the single source of truth
+ * models that accept inline media (M4, M3.1-Flash, M3) share these
+ * caps, so the constants here are the single source of truth
  * that the `convert.ts` MIME table is sized against.
  */
 const MAX_INLINE_IMAGE_BYTES = 10 * 1024 * 1024;

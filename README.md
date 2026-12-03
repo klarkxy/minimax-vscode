@@ -18,16 +18,17 @@
 </p>
 
 <p align="center">
-  Pick <b>MiniMax M3.1 Flash / M3 / M2.7</b> from the Copilot Chat model picker.
+  Pick <b>MiniMax M4 / M3.1 Flash / M3</b> from the Copilot Chat model picker.
 </p>
 
 ## Features
 
-- **M3.1-Flash / M3 / M2.7 / M2.7-highspeed in the Copilot Chat model picker** with pricing in the tooltip. M3.1-Flash and M3 accept native image and video input; M2.7 models are text / tool-call only on the Anthropic-compatible API.
-- **Native video input on M3** — `type: "video"` parts inline, with a hard 64 MB request body cap.
-- **Thinking controls in the picker** — a thinking-depth dropdown (`low` / `medium` / `high` / `xhigh` / `max`, default `max`) for M3.1-Flash, and a binary `disabled` / `adaptive` switch for M3.
+- **M4 / M3.1-Flash / M3 in the Copilot Chat model picker** with pricing in the tooltip. All three accept native image and video input; M4 and M3.1-Flash always think and expose a depth dropdown, M3 keeps the on/off switch.
+- **Native video input on M4 / M3.1-Flash / M3** — `type: "video"` parts inline, with a hard 64 MB request body cap.
+- **Thinking controls in the picker** — a thinking-depth dropdown (`low` / `medium` / `high` / `xhigh` / `max`, default `max`) for M4 and M3.1-Flash, and a binary `disabled` / `adaptive` switch for M3.
 - **Use MiniMax for Copilot utility flows** — configure Agent helpers, titles, summaries, and the Source Control ✨ commit button through MiniMax.
 - **Per-model sampling** — `temperature` / `topK` / `topP` / `frequencyPenalty` overrides per model.
+- **Off-peak badge** — the status bar and the dashboard show when MiniMax's off-peak window (daily 23:00–09:00, UTC+8) is open. MiniMax deducts subscription quota at 0.5× for text-model usage inside MiniMax Code during that window; the badge states the window and leaves the actual deduction to the platform.
 - **Cumulative usage tracker** — per-model input / output / cache tokens across the extension lifetime.
 - **Claude Code routing (opt-in)** — run Claude Code's Haiku tier (or any tier) on MiniMax through a local proxy, with the same API key; other tiers keep your own Claude login. See [Claude Code routing](#claude-code-routing).
 - **Usage dashboard** — today / 7-day / 30-day views, 30-day bar chart, per-model breakdown, platform `coding_plan/remains`, and Claude Code JSONL ingest.
@@ -54,7 +55,7 @@
 
 1. Install from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=klarkxy.minimax-vscode-copilot) (or build a `.vsix` from source with `npm run package`).
 2. Run **MiniMax: Add API Key** from the command palette, give it a name, and paste your Token Plan key. The extension auto-detects China vs Global and stores the key in SecretStorage. Use **MiniMax: Manage API Keys** to add more, switch, rename, or delete.
-3. Open Copilot Chat, pick **MiniMax M3** (or M2.7 / M2.7-highspeed).
+3. Open Copilot Chat, pick **MiniMax M4** (or M3.1-Flash / M3).
 4. On VS Code 1.128+, run **MiniMax: Set Copilot's Utility Models** before using Agent mode with MiniMax. Choose a MiniMax model, keep both utility slots selected, then reload Copilot Chat.
 
 ### Endpoint
@@ -75,7 +76,7 @@ To turn it on, add a key (**MiniMax: Add API Key**) and run **MiniMax: Enable Cl
    ```json
    {
    	"ANTHROPIC_BASE_URL": "http://127.0.0.1:4000/<secret>",
-   	"ANTHROPIC_DEFAULT_HAIKU_MODEL": "MiniMax-M3"
+   	"ANTHROPIC_DEFAULT_HAIKU_MODEL": "MiniMax-M3.1-Flash"
    }
    ```
 
@@ -96,36 +97,34 @@ How your environment and settings are handled:
 
 Multiple windows share one proxy as long as they belong to the same VS Code installation and profile (and therefore the same API keys, settings and secret). The proxy reads the active key, region and passthrough upstream on every request, so it does not matter which window started it. A MiniMax proxy from another installation (e.g. Insiders next to Stable), another profile or an older build of this extension is recognised through its health check and never used. Set a different `minimax.claudeCode.routing.port` there to run both.
 
-Claude Code prints a one-time note that `MiniMax-M3` is not in its model catalog and assumes a 200K context window; that is expected.
+Claude Code prints a one-time note that `MiniMax-M3.1-Flash` is not in its model catalog and assumes a 200K context window; that is expected.
 
 ## Models
 
-| Model                      | Context (spec / effective) | Native media input | Notes                                                                                                                                     |
-| -------------------------- | -------------------------: | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| **MiniMax M3.1 Flash**     |      1,000,000 / 1,000,000 | ✅ image + video   | Next-generation Flash model. Thinking is always on, with a depth dropdown (default `max`); the full 1M window is billed at one flat rate. |
-| **MiniMax M3**             |        1,000,000 / 512,000 | ✅ image + video   | Top-tier coding; native video input (MP4 / AVI / MOV / MKV). Effective cap is 512K until the >512K tier is fully rolled out.              |
-| **MiniMax M2.7**           |                    204,800 | —                  | Self-iterating, ~60 TPS; text and tool-call content blocks only.                                                                          |
-| **MiniMax M2.7-highspeed** |                    204,800 | —                  | Same quality, ~100 TPS; text and tool-call content blocks only.                                                                           |
+| Model                  | Context (spec / effective) | Native media input | Notes                                                                                                                                                                   |
+| ---------------------- | -------------------------: | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **MiniMax M4**         |      1,000,000 / 1,000,000 | ✅ image + video   | 3T-parameter open-weight flagship for long-horizon coding. Thinking is always on, with a depth dropdown (default `max`); the full 1M window is billed at one flat rate. |
+| **MiniMax M3.1 Flash** |      1,000,000 / 1,000,000 | ✅ image + video   | Next-generation Flash model. Thinking is always on, with a depth dropdown (default `max`); the full 1M window is billed at one flat rate.                               |
+| **MiniMax M3**         |        1,000,000 / 512,000 | ✅ image + video   | Top-tier coding; native video input (MP4 / AVI / MOV / MKV). Effective cap is 512K until the >512K tier is fully rolled out.                                            |
 
 Users with >512K access can run **MiniMax: Toggle M3 1M Context** to lift the M3 / M3-Priority cap (the command pops a modal warning about 1.5× billing before flipping the switch). The full spec is on the [Supported models page](https://platform.minimax.io/docs/guides/text-generation).
 
-**Historical models:** M2.5 / M2.1 / M2 are not in the picker by default.
+**Retired models:** M2.7 / M2.7-highspeed were retired upstream on 2026-11-18 and are no longer in the picker; ids left in your settings are rewritten to `MiniMax-M3.1-Flash` on startup. M2.5 / M2.1 / M2 were never in the picker.
 
 ## Pricing
 
-Prices are in **USD** (billed in USD for international users). The picker tooltip renders the table that matches your active `minimax.apiBaseUrl`. See the [pricing page](https://platform.minimax.io/docs/guides/pricing-paygo) for the latest.
+Prices are in **USD** (billed in USD for international users). The picker tooltip renders the table that matches your active `minimax.apiBaseUrl`. See the [pricing page](https://platform.minimax.io/docs/pricing/overview) for the latest.
 
 ### Pay-as-you-go (per million tokens)
 
 | Model                                 | Input | Output | Cache read | Cache write |
 | ------------------------------------- | ----: | -----: | ---------: | ----------: |
+| **MiniMax M4**                        | $0.80 |  $3.10 |      $0.05 |           — |
 | **MiniMax M3.1 Flash**                | $0.15 |  $0.60 |     $0.015 |           — |
 | **MiniMax M3 (≤512K input)**          | $0.30 |  $1.20 |      $0.06 |           — |
 | **MiniMax M3 (>512K input, limited)** | $0.60 |  $2.40 |      $0.12 |           — |
-| **MiniMax M2.7**                      | $0.30 |  $1.20 |      $0.06 |      $0.375 |
-| **MiniMax M2.7-highspeed**            | $0.60 |  $2.40 |      $0.06 |      $0.375 |
 
-The >512K input tier is in limited rollout; see the [pricing page](https://platform.minimax.io/docs/guides/pricing-paygo) for the latest. Token Plan subscription is billed separately — see below.
+The >512K input tier is in limited rollout; see the [pricing page](https://platform.minimax.io/docs/pricing/overview) for the latest. Token Plan subscription is billed separately — see below.
 
 ### Token Plan subscription
 
@@ -139,26 +138,26 @@ A Subscription Key covers language models plus speech / video / music / image en
 
 ## Settings
 
-| Setting                                                | Default                                                                                   | Purpose                                                                                                                                                                                |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `minimax.apiBaseUrl`                                   | _auto-picked_                                                                             | Anthropic-compatible base URL. Auto-picked on first activation; defaults to `https://api.minimax.io/anthropic`.                                                                        |
-| `minimax.visibleModels`                                | _all M-series_                                                                            | Restrict which models appear in the picker. Defaults to `MiniMax-M3.1-Flash / MiniMax-M3 / MiniMax-M3-Priority / MiniMax-M2.7 / MiniMax-M2.7-highspeed`.                               |
-| `minimax.maxOutputTokens`                              | `0`                                                                                       | Output cap. `0` lets the model decide. See `minimax.enableM31MContext` for the input/context window.                                                                                   |
-| `minimax.enableM31MContext`                            | `false`                                                                                   | Lift M3 / M3-Priority from 512K to 1M context. Off by default; the toggle command pops a billing warning first.                                                                        |
-| `minimax.sampling`                                     | `{}`                                                                                      | Per-model `temperature` / `topP` / `topK` / `frequencyPenalty` overrides. Keys: `MiniMax-M3.1-Flash`, `MiniMax-M3`, `MiniMax-M3-Priority`, `MiniMax-M2.7`, `MiniMax-M2.7-highspeed`.   |
-| `minimax.experimental.modelDefPresets`                 | `{}`                                                                                      | Per-model escape hatch for request body fields.                                                                                                                                        |
-| `minimax.debugMode`                                    | `minimal`                                                                                 | `minimal` / `metadata` / `verbose`.                                                                                                                                                    |
-| `minimax.modelIdOverrides`                             | `{}`                                                                                      | Map picker IDs to API IDs (useful for proxies).                                                                                                                                        |
-| `minimax.dashboard.includeClaudeCode`                  | `true`                                                                                    | Master toggle for the Claude Code JSONL ingest section.                                                                                                                                |
-| `minimax.claudeCode.logPath`                           | `~/.claude/projects`                                                                      | Root directory the ingester walks.                                                                                                                                                     |
-| `minimax.claudeCode.pollIntervalMs`                    | `30000`                                                                                   | Scan interval in milliseconds. Clamped to `[5000, 600000]`.                                                                                                                            |
-| `minimax.experimental.stabilizeToolList`               | `false`                                                                                   | Synthesise preflight tool calls to keep the upstream prompt cache warm. **Experimental.**                                                                                              |
-| `minimax.claudeCode.routing.enabled`                   | `false`                                                                                   | Route Claude Code model tiers to MiniMax through the local proxy. See [Claude Code routing](#claude-code-routing).                                                                     |
-| `minimax.claudeCode.routing.haikuModel`                | `MiniMax-M3`                                                                              | MiniMax model for Claude Code's Haiku tier. Empty = Anthropic's Haiku.                                                                                                                 |
-| `minimax.claudeCode.routing.sonnetModel` / `opusModel` | empty                                                                                     | Optional MiniMax models for the Sonnet / Opus tiers. Empty = Anthropic's model.                                                                                                        |
-| `minimax.claudeCode.routing.port`                      | `4000`                                                                                    | Proxy port, shared by the windows of one installation and profile.                                                                                                                     |
-| `minimax.claudeCode.routing.passthroughUrl`            | empty                                                                                     | Upstream for non-MiniMax traffic. Empty = the `ANTHROPIC_BASE_URL` VS Code started with, else `https://api.anthropic.com`.                                                             |
-| `minimax.claudeCode.allowedModels`                     | `MiniMax-M3.1-Flash / M3.1-Flash-Preview / M3 / M2.7 / M2.7-highspeed / M2.5 / M2.1 / M2` | Allowlist of model IDs counted in the Claude Code section of the dashboard. Claude Code may be talking to other Anthropic-compatible providers; only MiniMax-related rows are counted. |
+| Setting                                                | Default                                                                                                      | Purpose                                                                                                                                                                                |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `minimax.apiBaseUrl`                                   | _auto-picked_                                                                                                | Anthropic-compatible base URL. Auto-picked on first activation; defaults to `https://api.minimax.io/anthropic`.                                                                        |
+| `minimax.visibleModels`                                | _all M-series_                                                                                               | Restrict which models appear in the picker. Defaults to `MiniMax-M4 / MiniMax-M3.1-Flash / MiniMax-M3 / MiniMax-M3-Priority`.                                                          |
+| `minimax.maxOutputTokens`                              | `0`                                                                                                          | Output cap. `0` lets the model decide. See `minimax.enableM31MContext` for the input/context window.                                                                                   |
+| `minimax.enableM31MContext`                            | `false`                                                                                                      | Lift M3 / M3-Priority from 512K to 1M context. Off by default; the toggle command pops a billing warning first.                                                                        |
+| `minimax.sampling`                                     | `{}`                                                                                                         | Per-model `temperature` / `topP` / `topK` / `frequencyPenalty` overrides. Keys: `MiniMax-M4`, `MiniMax-M3.1-Flash`, `MiniMax-M3`, `MiniMax-M3-Priority`.                               |
+| `minimax.experimental.modelDefPresets`                 | `{}`                                                                                                         | Per-model escape hatch for request body fields.                                                                                                                                        |
+| `minimax.debugMode`                                    | `minimal`                                                                                                    | `minimal` / `metadata` / `verbose`.                                                                                                                                                    |
+| `minimax.modelIdOverrides`                             | `{}`                                                                                                         | Map picker IDs to API IDs (useful for proxies).                                                                                                                                        |
+| `minimax.dashboard.includeClaudeCode`                  | `true`                                                                                                       | Master toggle for the Claude Code JSONL ingest section.                                                                                                                                |
+| `minimax.claudeCode.logPath`                           | `~/.claude/projects`                                                                                         | Root directory the ingester walks.                                                                                                                                                     |
+| `minimax.claudeCode.pollIntervalMs`                    | `30000`                                                                                                      | Scan interval in milliseconds. Clamped to `[5000, 600000]`.                                                                                                                            |
+| `minimax.experimental.stabilizeToolList`               | `false`                                                                                                      | Synthesise preflight tool calls to keep the upstream prompt cache warm. **Experimental.**                                                                                              |
+| `minimax.claudeCode.routing.enabled`                   | `false`                                                                                                      | Route Claude Code model tiers to MiniMax through the local proxy. See [Claude Code routing](#claude-code-routing).                                                                     |
+| `minimax.claudeCode.routing.haikuModel`                | `MiniMax-M3.1-Flash`                                                                                         | MiniMax model for Claude Code's Haiku tier. Empty = Anthropic's Haiku.                                                                                                                 |
+| `minimax.claudeCode.routing.sonnetModel` / `opusModel` | empty                                                                                                        | Optional MiniMax models for the Sonnet / Opus tiers. Empty = Anthropic's model.                                                                                                        |
+| `minimax.claudeCode.routing.port`                      | `4000`                                                                                                       | Proxy port, shared by the windows of one installation and profile.                                                                                                                     |
+| `minimax.claudeCode.routing.passthroughUrl`            | empty                                                                                                        | Upstream for non-MiniMax traffic. Empty = the `ANTHROPIC_BASE_URL` VS Code started with, else `https://api.anthropic.com`.                                                             |
+| `minimax.claudeCode.allowedModels`                     | `MiniMax-M4 / M3.1-Flash / M3.1-Flash-Preview / M3 / M3-Priority / M2.7 / M2.7-highspeed / M2.5 / M2.1 / M2` | Allowlist of model IDs counted in the Claude Code section of the dashboard. Claude Code may be talking to other Anthropic-compatible providers; only MiniMax-related rows are counted. |
 
 ## Commands
 

@@ -104,7 +104,8 @@ test('thinking payload: Flash always sends adaptive, even with a stale off switc
 	assert.deepEqual(buildThinkingPayload(flash, 'disabled'), { type: 'adaptive' });
 	// M3 still honours the switch; M2.x sends no thinking field.
 	assert.deepEqual(buildThinkingPayload(findModelById('MiniMax-M3')!, 'disabled'), { type: 'disabled' });
-	assert.equal(buildThinkingPayload(findModelById('MiniMax-M2.7')!, 'adaptive'), undefined);
+	// Retired ids are no longer registered, so no thinking field is sent.
+	assert.equal(buildThinkingPayload(findModelById('MiniMax-M2.7'), 'adaptive'), undefined);
 });
 
 test('withReasoningEffort: sets output_config.effort and keeps other fields', () => {

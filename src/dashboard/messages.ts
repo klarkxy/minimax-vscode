@@ -52,6 +52,14 @@ export interface DashboardMessages {
 	fieldExpiryDaysPast: string;
 	/** Em-dash placeholder for quota numbers the platform did not report. */
 	fieldUnlisted: string;
+	/** Title / note for the 5-hour card when the plan reports no 5-hour
+	 *  window at all (weekly-only models such as M4). */
+	fieldFiveHourNone: string;
+	fieldFiveHourNoneNote: string;
+	/** Off-peak badge (daily 23:00–09:00 UTC+8; subscription quota is
+	 *  deducted at 0.5× for text-model usage inside MiniMax Code). */
+	offPeakBadge: string;
+	offPeakTitle: string;
 	fieldStarted: string;
 	fieldUpdated: string;
 	windowToday: string;
@@ -180,6 +188,10 @@ const en: DashboardMessages = {
 	fieldWeekly: 'Weekly',
 	fieldExpiry: 'Subscription expires',
 	fieldUnlisted: '—',
+	fieldFiveHourNone: '5-hour window',
+	fieldFiveHourNoneNote: 'This plan reports no 5-hour window — these models consume the weekly quota only.',
+	offPeakBadge: 'Off-peak 0.5×',
+	offPeakTitle: 'MiniMax off-peak hours (23:00–09:00 UTC+8): text-model usage inside MiniMax Code deducts the subscription quota at 0.5×. Whether requests sent by this extension get the discount depends on the platform\'s actual billing.',
 	fieldExpiryDaysFuture: '{days} day(s) remaining',
 	fieldExpiryDaysToday: 'expires today',
 	fieldExpiryDaysPast: 'expired {days}d ago',
@@ -314,6 +326,10 @@ const zh: DashboardMessages = {
 	fieldWeekly: '周额度',
 	fieldExpiry: '套餐到期',
 	fieldUnlisted: '—',
+	fieldFiveHourNone: '5 小时窗口',
+	fieldFiveHourNoneNote: '该套餐没有 5 小时窗口——这些模型只消耗周额度。',
+	offPeakBadge: '闲时 0.5×',
+	offPeakTitle: 'MiniMax 闲时时段（每日 23:00–次日 09:00，UTC+8）：在 MiniMax Code 内使用文本模型时，订阅额度按 0.5 倍扣除。本扩展发出的请求是否享受该优惠，以平台实际计费为准。',
 	fieldExpiryDaysFuture: '还剩 {days} 天',
 	fieldExpiryDaysToday: '今天到期',
 	fieldExpiryDaysPast: '已过期 {days} 天',

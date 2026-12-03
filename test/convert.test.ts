@@ -219,13 +219,14 @@ test('convertMessages: image part on M3 is forwarded as base64', () => {
 	assert.equal(source.data, 'aGVsbG8taW1hZ2U=');
 });
 
-test('convertMessages: image part on M2.7 is dropped (text/tool-call only)', () => {
+test('convertMessages: image part on a retired / unregistered id is dropped', () => {
 	const result = convertMessages(
 		[userImage('data', 'image/png')],
 		M27_ID,
 	);
-	// M2.x models only accept text and tool-call blocks on MiniMax's
-	// Anthropic-compatible API; image attachments must not be forwarded.
+	// M2.7 was retired upstream on 2026-11-18 and is no longer in the
+	// registry, so there is no capability record and image attachments
+	// must not be forwarded.
 	assert.equal(result.messages.length, 0);
 });
 

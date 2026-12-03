@@ -5,9 +5,15 @@ import { logger } from '../logger';
 /**
  * Picker ids that were replaced by a newer id, mapped to that id.
  * `MiniMax-M3.1-Flash-Preview` became the GA `MiniMax-M3.1-Flash`.
+ * `MiniMax-M2.7` / `MiniMax-M2.7-highspeed` were retired upstream on
+ * 2026-11-18: pay-as-you-go requests to them now fail and M Plan
+ * requests are auto-routed to M3.1-Flash, so we migrate to the model
+ * the platform itself routes to.
  */
 export const LEGACY_MODEL_ID_REPLACEMENTS: Readonly<Record<string, string>> = {
 	'MiniMax-M3.1-Flash-Preview': 'MiniMax-M3.1-Flash',
+	'MiniMax-M2.7': 'MiniMax-M3.1-Flash',
+	'MiniMax-M2.7-highspeed': 'MiniMax-M3.1-Flash',
 };
 
 /** How each setting refers to model ids. */

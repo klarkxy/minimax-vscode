@@ -79,12 +79,12 @@ test('registerCommands wires the command context and creates the plan status bar
 
 	assert.equal(
 		mockState.statusBarItems.length,
-		2,
-		'setCommandContext should create the 5h and weekly plan status-bar items',
+		3,
+		'setCommandContext should create the 5h, weekly and off-peak status-bar items',
 	);
 	assert.deepEqual(
 		mockState.statusBarItems.map((item) => item.command),
-		['minimax.openDashboard', 'minimax.openDashboard'],
+		['minimax.openDashboard', 'minimax.openDashboard', 'minimax.openDashboard'],
 	);
 	assert.ok(
 		getRegisteredCommand('minimax.openDashboard'),

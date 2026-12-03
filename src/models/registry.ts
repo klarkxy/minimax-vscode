@@ -16,17 +16,25 @@ export const isChineseLocale = isChineseLocaleShared;
 /**
  * Per-million-token prices scraped from the official pricing pages.
  *
- * - CNY (¥) — https://platform.minimaxi.com/docs/guides/pricing-paygo
- * - USD ($) — https://platform.minimax.io/docs/guides/pricing-paygo
+ * - CNY (¥) — https://platform.minimaxi.com/docs/pricing/overview
+ * - USD ($) — https://platform.minimax.io/docs/pricing/overview
  *
  * `MODELS` references a key into these tables; the actual `pricing`
  * field attached to a `ModelDefinition` is resolved at runtime via
  * `localizeModelPricing()` based on the user's `minimax.apiBaseUrl` and
  * `vscode.env.language`.
  */
-type PricingKey = 'm31Flash' | 'm3' | 'm3Large' | 'm3Priority' | 'm3LargePriority' | 'm27' | 'm27Highspeed';
+type PricingKey = 'm4' | 'm31Flash' | 'm3' | 'm3Large' | 'm3Priority' | 'm3LargePriority';
 
 const PRICING_CNY: Record<PricingKey, ModelPricing> = {
+	/** M4 — flat rate across the whole 1M context (no >512K tier). */
+	m4: {
+		input: 5,
+		output: 20,
+		cacheRead: 0.3,
+		cacheWrite: null,
+		currency: 'CNY',
+	},
 	/** M3.1-Flash — flat rate across the whole 1M context (no >512K tier). */
 	m31Flash: {
 		input: 1,
@@ -79,23 +87,17 @@ const PRICING_CNY: Record<PricingKey, ModelPricing> = {
 		currency: 'CNY',
 		note: '>512K 输入限量供应，需联系销售；优先服务按对应标准档位价格的 1.5 倍计费',
 	},
-	m27: {
-		input: 2.1,
-		output: 8.4,
-		cacheRead: 0.42,
-		cacheWrite: 2.625,
-		currency: 'CNY',
-	},
-	m27Highspeed: {
-		input: 4.2,
-		output: 16.8,
-		cacheRead: 0.42,
-		cacheWrite: 2.625,
-		currency: 'CNY',
-	},
 };
 
 const PRICING_USD: Record<PricingKey, ModelPricing> = {
+	/** M4 — flat rate across the whole 1M context (no >512K tier). */
+	m4: {
+		input: 0.8,
+		output: 3.1,
+		cacheRead: 0.05,
+		cacheWrite: null,
+		currency: 'USD',
+	},
 	m31Flash: {
 		input: 0.15,
 		output: 0.6,
@@ -139,20 +141,6 @@ const PRICING_USD: Record<PricingKey, ModelPricing> = {
 		currency: 'USD',
 		note: '>512K input tokens are limited-availability; contact sales. Priority requests billed at 1.5× the corresponding standard-tier rate.',
 	},
-	m27: {
-		input: 0.3,
-		output: 1.2,
-		cacheRead: 0.06,
-		cacheWrite: 0.375,
-		currency: 'USD',
-	},
-	m27Highspeed: {
-		input: 0.6,
-		output: 2.4,
-		cacheRead: 0.06,
-		cacheWrite: 0.375,
-		currency: 'USD',
-	},
 };
 
 /** Whether the user's locale is Chinese (so we use CNY / ¥).
@@ -186,11 +174,13 @@ export function pickPricingTable(baseUrl: string): Record<PricingKey, ModelPrici
 /**
  * Model registry.
  *
- * MiniMax officially recommends M3 and M2.7 for new Token Plan users.
- * M2.5 / M2.1 / M2 are historical models and are not exposed by the
- * picker; users on those models can still drive the extension by adding
- * the corresponding ID to `minimax.modelIdOverrides` and
- * `minimax.visibleModels` once the registration is reinstated upstream.
+ * M4 and M3.1-Flash are the models MiniMax recommends for new users.
+ * M3 / M3-Priority are still served but the platform now lists them
+ * under "历史模型 / Legacy Models". M2.7 / M2.7-highspeed were retired on
+ * 2026-11-18 (pay-as-you-go requests to them now fail; M Plan requests
+ * are auto-routed to M3.1-Flash), so they are no longer exposed by the
+ * picker — `runtime/legacyModelIds.ts` rewrites any id left in the
+ * user's settings to `MiniMax-M3.1-Flash`.
  *
  * Note on M3: the official spec is 1M context, but the >512K input tier
  * is still in limited rollout per the [pricing page][pp] footnote. We
@@ -222,21 +212,49 @@ export function pickPricingTable(baseUrl: string): Record<PricingKey, ModelPrici
  *     not apply to it.
  *   - Its own `m31Flash` pricing row.
  *
- * Note on M2.7: the official spec is 204,800 context. We do not split
- * it into input vs. output caps because the docs do not publish such a
- * split either. Earlier versions hardcoded `maxInputTokens: 196_608`
- * and `maxOutputTokens: 131_072`; those numbers came from us, not
- * MiniMax, and have been removed.
+ * Note on M4: the Anthropic-API docs list a 1,000,000-token context
+ * window with flat per-token pricing (no >512K tier), so the picker
+ * advertises the full 1M. Thinking is always on (`disabled` returns
+ * 400) and its depth rides on `output_config.effort` — the same shape
+ * as M3.1-Flash, so both share the `thinking.supportsEffort` branch.
  */
 type ModelTemplate = Omit<ModelDefinition, 'pricing'> & { pricingKey: PricingKey };
 
 const MODEL_TEMPLATES: ModelTemplate[] = [
 	{
+		id: 'MiniMax-M4',
+		name: 'MiniMax M4',
+		family: 'minimax',
+		version: '4',
+		detail: '3T-parameter open-weight flagship (1M context, always-on thinking with tunable depth)',
+		contextLength: 1_000_000,
+		// Flat pricing across the whole window (no >512K tier), so the
+		// full 1M is the default; the M3 1M toggle does not touch this
+		// entry.
+		maxInputTokens: 1_000_000,
+		// Display-only `0`, same picker-column rule as M3 — see the
+		// long comment on the M3 template.
+		maxOutputTokens: 0,
+		capabilities: {
+			toolCalling: MINIMAX_TOOLS_LIMIT,
+			imageInput: true,
+			videoInput: true,
+			thinking: true,
+		},
+		thinking: {
+			supportsBudget: false,
+			supportsAdaptive: false,
+			supportsEffort: true,
+		},
+		pricingKey: 'm4',
+		priceCategory: 'very_high',
+	},
+	{
 		id: 'MiniMax-M3',
 		name: 'MiniMax M3',
 		family: 'minimax',
 		version: '3',
-		detail: 'Native multimodal frontier coding model (1M context, 512K effective)',
+		detail: 'Legacy: native multimodal frontier coding model (1M context, 512K effective)',
 		contextLength: 1_000_000,
 		// VS Code renders the model's `maxInputTokens` as the denominator
 		// in its "上下文窗口: N / M" indicator inside the chat UI. The
@@ -289,7 +307,7 @@ const MODEL_TEMPLATES: ModelTemplate[] = [
 		apiModelId: 'MiniMax-M3',
 		family: 'minimax',
 		version: '3',
-		detail: 'M3 with priority access — faster response, lower failure rate',
+		detail: 'Legacy: M3 with priority access — faster response, lower failure rate',
 		contextLength: 1_000_000,
 		maxInputTokens: 512_000,
 		// See the M3 entry above for why `maxOutputTokens` is `0` —
@@ -343,54 +361,6 @@ const MODEL_TEMPLATES: ModelTemplate[] = [
 			supportsEffort: true,
 		},
 		pricingKey: 'm31Flash',
-		priceCategory: 'low',
-	},
-	{
-		id: 'MiniMax-M2.7',
-		name: 'MiniMax M2.7',
-		family: 'minimax',
-		version: '2.7',
-		detail: 'Self-iterating coding model (~60 TPS)',
-		contextLength: 204_800,
-		// The official "上下文窗口" column lists 204,800 — on the
-		// Anthropic-compatible surface this is the **input** capacity.
-		// Earlier builds split the 204,800 pool into 131_072 input +
-		// 73_728 output, but the MiniMax docs never published such a
-		// split; the data sheet calls the whole number the "context
-		// window", which in Anthropic convention means `max_input_tokens`.
-		maxInputTokens: 204_800,
-		maxOutputTokens: 0,
-		capabilities: {
-			toolCalling: MINIMAX_TOOLS_LIMIT,
-			// M2.x only supports text and tool-call blocks on MiniMax's Anthropic API.
-			thinking: true,
-		},
-		thinking: {
-			supportsBudget: false,
-			supportsAdaptive: false,
-		},
-		pricingKey: 'm27',
-		priceCategory: 'low',
-	},
-	{
-		id: 'MiniMax-M2.7-highspeed',
-		name: 'MiniMax M2.7 (High-Speed)',
-		family: 'minimax',
-		version: '2.7-highspeed',
-		detail: 'M2.7 high-speed: same quality, faster (~100 TPS)',
-		contextLength: 204_800,
-		maxInputTokens: 204_800,
-		maxOutputTokens: 0,
-		capabilities: {
-			toolCalling: MINIMAX_TOOLS_LIMIT,
-			// M2.x only supports text and tool-call blocks on MiniMax's Anthropic API.
-			thinking: true,
-		},
-		thinking: {
-			supportsBudget: false,
-			supportsAdaptive: false,
-		},
-		pricingKey: 'm27Highspeed',
 		priceCategory: 'low',
 	},
 ];

@@ -488,8 +488,8 @@ export async function showClaudeCodeMenu(bridge: ClaudeCodeBridge): Promise<void
 /**
  * Pick which MiniMax model Claude Code's Haiku tier should be routed to
  * (sets `minimax.claudeCode.routing.haikuModel`). Sources the model list
- * from the registry so picker-only models (M3-Priority, M2.7-highspeed,
- * …) are also offered; the empty/reset choice writes `""` so the
+ * from the registry so picker-only variants (M3-Priority, …) are also
+ * offered; the empty/reset choice writes `""` so the
  * `ANTHROPIC_DEFAULT_HAIKU_MODEL` override is dropped and Claude Code
  * keeps Anthropic's own Haiku.
  */

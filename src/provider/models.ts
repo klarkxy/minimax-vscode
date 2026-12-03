@@ -163,8 +163,8 @@ export function formatPricingTooltip(m: ModelDefinition): string {
 	// model picker's context-size column requires
 	// `maxInputTokens + maxOutputTokens` to round-trip through
 	// `formatTokenCount`, so the registry pins `maxOutputTokens` to
-	// `0` for M3 / M2.7 to land on the "512K" / "1M" / "205K"
-	// boundary labels. Printing that `0` in the tooltip would read
+	// `0` for the M4 / M3.1-Flash / M3 entries to land on the "1M" /
+	// "512K" boundary labels. Printing that `0` in the tooltip would read
 	// as "the model produces no output" to the user, which is
 	// wrong. The actual `max_tokens` request parameter is sourced
 	// from the user's `minimax.maxOutputTokens` setting (see
