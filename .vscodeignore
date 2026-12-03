@@ -95,20 +95,23 @@ Thumbs.db
 chatModelsWidget.ts
 numbers.ts
 
-# Bundle the SKILL files that ship with the extension (consumed at
-# runtime by the dashboard's "Install Agent Skill" fallback). They
-# live outside `src/` and are not in the deny list above, but we
-# whitelist that directory explicitly here so future edits to this file
-# can't accidentally drop it. Keep it narrow: a broad `!skills/**` would
-# re-include stray `skills/tmp-*` scratch files that the deny rules above
-# are meant to keep out of the VSIX.
-!skills/minimax-cli/**
+# Bundle the SKILL file that ships with the extension (consumed at
+# runtime by the dashboard's "Install Agent Skill" fallback). It lives
+# outside `src/` and is not in the deny list above, so it is whitelisted
+# explicitly here. Keep it to the exact file: vsce applies negated
+# (include) patterns after the deny rules, so a directory-wide
+# `!skills/minimax-cli/**` would re-include a stray
+# `skills/minimax-cli/tmp-*` scratch file no matter where `**/tmp-*`
+# sits (verified with `vsce ls`).
+!skills/minimax-cli/SKILL.md
 
 # Scratch files that `.gitignore` denies by name in any directory
 # (`tmp-*.ps1` / `tmp-*.txt` / `tmp-*.*`); `tmp/**` above only covers the
-# `tmp/` directory. This has to come AFTER the `!skills/**` whitelist,
-# which would otherwise re-include a stray `skills/tmp-*.ps1`.
+# `tmp/` directory.
 # The pattern must NOT start with `/`: vsce filters with minimatch
 # against relative paths, where a leading slash reads as an absolute
 # path and never matches (verified with `vsce ls` on `tmp-probe.*`).
+# vsce decides per file, so a *directory* whose name matches needs the
+# `/**` form as well — `.gitignore` ignores the whole directory.
 **/tmp-*
+**/tmp-*/**
