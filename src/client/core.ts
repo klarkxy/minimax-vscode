@@ -2,10 +2,11 @@ import * as vscode from 'vscode';
 import Anthropic from '@anthropic-ai/sdk';
 import { logger } from '../logger';
 import type {
+	MiniMaxContentBlock,
 	MiniMaxMessage,
 	MiniMaxRequest,
+	MiniMaxRequestTool,
 	MiniMaxStreamEvent,
-	MiniMaxTool,
 	MiniMaxUsage,
 	StreamCallbacks,
 } from '../types';
@@ -265,6 +266,22 @@ function applyExtraParams(
 }
 
 /**
+ * Server tools (`{ type: "web_search_20250305", name: "web_search" }`)
+ * are declared by a versioned `type` and carry no `input_schema`.
+ * Client tools never carry a `type`, so a string `type` is the
+ * discriminator. Server tools must not receive a `cache_control`
+ * breakpoint — the upstream rejects unknown fields on them, and the
+ * breakpoint is only useful on the client-tool prefix anyway.
+ */
+export function isServerToolEntry(tool: unknown): boolean {
+	return (
+		!!tool &&
+		typeof tool === 'object' &&
+		typeof (tool as { type?: unknown }).type === 'string'
+	);
+}
+
+/**
  * Attach Anthropic-style `cache_control: { type: "ephemeral" }`
  * breakpoints to the system prompt and the last tool, then run
  * `enforceCacheControlBudget` to make sure the total stays under the
@@ -291,9 +308,18 @@ function attachCacheControlBreakpoints(params: Record<string, unknown>): void {
 
 	const tools = params.tools;
 	if (Array.isArray(tools) && tools.length > 0) {
-		const last = tools[tools.length - 1] as { cache_control?: unknown };
-		if (last && typeof last === 'object' && !last.cache_control) {
-			last.cache_control = { type: 'ephemeral' };
+		// Walk back to the last *client* tool: server tools are appended
+		// after the client tools and must stay untouched.
+		for (let index = tools.length - 1; index >= 0; index -= 1) {
+			const tool = tools[index];
+			if (!tool || typeof tool !== 'object' || isServerToolEntry(tool)) {
+				continue;
+			}
+			const last = tool as { cache_control?: unknown };
+			if (!last.cache_control) {
+				last.cache_control = { type: 'ephemeral' };
+			}
+			break;
 		}
 	}
 
@@ -328,7 +354,7 @@ export class MiniMaxClient {
 		cancellationToken: vscode.CancellationToken | undefined,
 		systemPrompt: string | undefined,
 		maxTokens: number,
-		tools: MiniMaxTool[] | undefined,
+		tools: MiniMaxRequestTool[] | undefined,
 		thinking: { type: 'adaptive' | 'disabled' } | undefined,
 		temperature: number | undefined,
 		topP: number | undefined,
@@ -485,7 +511,7 @@ export class MiniMaxClient {
 		messages: MiniMaxMessage[],
 		systemPrompt: string | undefined,
 		maxTokens: number,
-		tools: MiniMaxTool[] | undefined,
+		tools: MiniMaxRequestTool[] | undefined,
 		thinking: { type: 'adaptive' | 'disabled' } | undefined,
 		temperature: number | undefined,
 		topP: number | undefined,
@@ -614,9 +640,12 @@ function extractAssistantText(response: unknown): string {
 /**
  * Drive the Anthropic SDK's async-iterable event stream and dispatch
  * `StreamCallbacks`. We also collect the final usage block from
- * `message_delta` so the provider can calibrate token counting.
+ * `message_delta` so the provider can calibrate token counting, and
+ * keep a verbatim copy of the assistant content blocks so a
+ * `pause_turn` response (server tools) can be replayed on the
+ * continuation request.
  */
-async function consumeAnthropicStream(
+export async function consumeAnthropicStream(
 	stream: AsyncIterable<MiniMaxStreamEvent>,
 	callbacks: StreamCallbacks,
 	abortController: AbortController,
@@ -624,8 +653,24 @@ async function consumeAnthropicStream(
 	// Per-block accumulators for tool calls (input_json_delta fragments).
 	const toolInputBuffers = new Map<number, { id: string; name: string }>();
 	const toolArgsBuffers = new Map<number, string>();
+	// Raw content blocks by stream index, in arrival order.
+	const blocks = new Map<number, Record<string, unknown>>();
 
 	let pendingUsage: MiniMaxUsage | undefined;
+	let stopReason: string | undefined;
+
+	const orderedContent = (): MiniMaxContentBlock[] =>
+		[...blocks.entries()]
+			.sort((a, b) => a[0] - b[0])
+			.map(([, block]) => block) as unknown as MiniMaxContentBlock[];
+
+	const finish = (): void => {
+		if (pendingUsage && callbacks.onUsage) {
+			callbacks.onUsage(pendingUsage);
+		}
+		callbacks.onMessageStop?.({ stopReason, content: orderedContent() });
+		callbacks.onDone();
+	};
 
 	for await (const event of stream) {
 		switch (event.type) {
@@ -634,19 +679,31 @@ async function consumeAnthropicStream(
 				break;
 			}
 			case 'content_block_start': {
-				const block = event.content_block;
-				if (block.type === 'tool_use') {
-					toolInputBuffers.set(event.index, { id: block.id, name: block.name });
+				const block = event.content_block as unknown as Record<string, unknown>;
+				blocks.set(event.index, { ...block });
+				if (block.type === 'tool_use' || block.type === 'server_tool_use') {
+					toolInputBuffers.set(event.index, {
+						id: typeof block.id === 'string' ? block.id : '',
+						name: typeof block.name === 'string' ? block.name : '',
+					});
 					toolArgsBuffers.set(event.index, '');
 				}
 				break;
 			}
 			case 'content_block_delta': {
 				const delta = event.delta;
+				const block = blocks.get(event.index);
 				if (delta.type === 'text_delta') {
 					callbacks.onContent(delta.text);
+					if (block) {
+						block.text = (typeof block.text === 'string' ? block.text : '') + delta.text;
+					}
 				} else if (delta.type === 'thinking_delta') {
 					callbacks.onThinking(delta.thinking);
+					if (block) {
+						block.thinking =
+							(typeof block.thinking === 'string' ? block.thinking : '') + delta.thinking;
+					}
 				} else if (delta.type === 'input_json_delta') {
 					const existing = toolArgsBuffers.get(event.index) ?? '';
 					toolArgsBuffers.set(event.index, existing + delta.partial_json);
@@ -655,20 +712,37 @@ async function consumeAnthropicStream(
 					// delta. We forward it via a no-content thinking callback so
 					// the caller can capture it for cross-turn replay.
 					callbacks.onThinking('', delta.signature);
+					if (block) {
+						block.signature = delta.signature;
+					}
 				}
 				break;
 			}
 			case 'content_block_stop': {
 				const meta = toolInputBuffers.get(event.index);
 				const args = toolArgsBuffers.get(event.index);
+				const block = blocks.get(event.index);
 				if (meta && args !== undefined) {
-					callbacks.onToolCall({ id: meta.id, name: meta.name, inputJson: args });
+					const parsed = parseToolInput(args);
+					if (block && parsed) {
+						block.input = parsed;
+					}
+					if (block?.type === 'server_tool_use') {
+						callbacks.onServerToolUse?.({
+							id: meta.id,
+							name: meta.name,
+							input: parsed ?? (block?.input as Record<string, unknown>) ?? {},
+						});
+					} else {
+						callbacks.onToolCall({ id: meta.id, name: meta.name, inputJson: args });
+					}
 					toolInputBuffers.delete(event.index);
 					toolArgsBuffers.delete(event.index);
 				}
 				break;
 			}
 			case 'message_delta': {
+				stopReason = event.delta?.stop_reason ?? stopReason;
 				if (event.usage) {
 					pendingUsage = {
 						...(pendingUsage ?? {
@@ -686,10 +760,7 @@ async function consumeAnthropicStream(
 				break;
 			}
 			case 'message_stop': {
-				if (pendingUsage && callbacks.onUsage) {
-					callbacks.onUsage(pendingUsage);
-				}
-				callbacks.onDone();
+				finish();
 				return;
 			}
 			case 'ping':
@@ -699,8 +770,22 @@ async function consumeAnthropicStream(
 	}
 
 	abortController.abort();
-	if (pendingUsage && callbacks.onUsage) {
-		callbacks.onUsage(pendingUsage);
+	finish();
+}
+
+/** Parse an accumulated `input_json_delta` payload. Returns `undefined`
+ *  when the buffer is empty or malformed so the caller can fall back to
+ *  whatever `input` the block already carried. */
+function parseToolInput(args: string): Record<string, unknown> | undefined {
+	if (args.length === 0) {
+		return undefined;
 	}
-	callbacks.onDone();
+	try {
+		const parsed = JSON.parse(args) as unknown;
+		return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+			? (parsed as Record<string, unknown>)
+			: undefined;
+	} catch {
+		return undefined;
+	}
 }

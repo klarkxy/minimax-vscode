@@ -101,6 +101,27 @@ export interface MiniMaxTool {
 	input_schema: Record<string, unknown>;
 }
 
+/**
+ * Server tool declaration (MiniMax "Server Tools", currently Beta).
+ * Unlike a client tool it carries a versioned `type` instead of an
+ * `input_schema`, and MiniMax executes it on the server inside the
+ * same request — no `tool_use` / `tool_result` round-trip.
+ *
+ * Docs: https://platform.minimax.io/docs/guides/server-tools
+ */
+export interface MiniMaxServerTool {
+	type: 'web_search_20250305';
+	name: 'web_search';
+}
+
+export type MiniMaxRequestTool = MiniMaxTool | MiniMaxServerTool;
+
+/** Content block we do not model explicitly (e.g. `server_tool_use`,
+ *  `web_search_tool_result`). Kept verbatim so a `pause_turn`
+ *  continuation can append the assistant content exactly as the
+ *  upstream returned it. */
+export type MiniMaxRawBlock = { type: string } & Record<string, unknown>;
+
 // ---- Request params ----
 
 export type MiniMaxRequest = {
@@ -111,7 +132,7 @@ export type MiniMaxRequest = {
 	stream: boolean;
 	temperature?: number;
 	top_p?: number;
-	tools?: MiniMaxTool[];
+	tools?: MiniMaxRequestTool[];
 	tool_choice?: { type: 'auto' | 'any' | 'tool'; name?: string };
 	thinking?: {
 		type: 'adaptive' | 'disabled';
@@ -137,7 +158,8 @@ export type MiniMaxStreamEvent =
 			content_block:
 				| MiniMaxTextBlock
 				| MiniMaxToolUseBlock
-				| MiniMaxThinkingBlock;
+				| MiniMaxThinkingBlock
+				| MiniMaxRawBlock;
 	  }
 	| {
 			type: 'content_block_delta';
@@ -162,6 +184,20 @@ export interface StreamCallbacks {
 	onError: (error: Error) => void;
 	onDone: () => void;
 	onUsage?: (usage: MiniMaxUsage) => void;
+	/**
+	 * A server tool (`web_search`) the model invoked on MiniMax's side.
+	 * Purely informational — the result block that follows is already
+	 * part of the same response and needs no client round-trip.
+	 */
+	onServerToolUse?: (call: { id: string; name: string; input: Record<string, unknown> }) => void;
+	/**
+	 * Fired once per response, just before `onDone`, with the stop
+	 * reason and the full assistant content. `pause_turn` means the
+	 * model hit the server-tool round limit without a final answer;
+	 * the caller must append `content` as an assistant message and
+	 * request again to let the turn finish.
+	 */
+	onMessageStop?: (info: { stopReason?: string; content: MiniMaxContentBlock[] }) => void;
 }
 
 // ---- Model definitions ----

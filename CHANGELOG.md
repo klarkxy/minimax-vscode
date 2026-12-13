@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added — DeepSeek V4.1 Flash on M Plan
+
+- **New picker entry: `DeepSeek V4.1 Flash` (`DeepSeek-Flash`).** MiniMax added the self-hosted DeepSeek V4.1 Flash to every M Plan tier on 2026-12-13; it is reachable through the same Anthropic-compatible surface, so the picker id is `DeepSeek-Flash`. Verified against the live endpoint: 1M context (a ~530K-token prompt succeeds, ~1.1M returns HTTP 400), tool calling, image input, no video input, and `thinking: { type: "disabled" }` is accepted — unlike M4 / M3.1-Flash — so its picker entry offers **both** the thinking on/off switch and the `output_config.effort` depth dropdown. Pricing follows DeepSeek's own list rate: the picker shows the peak rate (¥2 / ¥8 / ¥0.04 and $0.30 / $1.20 / $0.006 per million tokens) and the tooltip notes that off-peak is half. It is added to `minimax.visibleModels` and to the Claude Code ingester allowlist.
+
+### Added — server-side web search (opt-in)
+
+- **`minimax.serverTools.webSearch` (default `false`).** When on, every chat request declares MiniMax's server tool `{ type: "web_search_20250305", name: "web_search" }`, so the model searches the web on MiniMax's servers inside the same request — no `uvx` MCP process and no `tool_use` / `tool_result` round-trip. Each search is billed separately (¥0.03 / $0.01). `server_tool_use` blocks are surfaced as an in-chat `🔍` marker plus an output-channel line; a response that ends with `stop_reason: "pause_turn"` (search-round limit reached, no final answer) is continued by appending its content verbatim as an assistant message and requesting again, capped at 4 extra rounds.
+
 ## 2.8.0 — 2026-12-04
 
 ### Added — MiniMax M4

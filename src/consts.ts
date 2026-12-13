@@ -259,6 +259,21 @@ export const WALKTHROUGH_ID = 'minimax-vscode#minimaxGettingStarted';
  */
 export const MINIMAX_TOOLS_LIMIT = 128;
 
+// ---- Server tools ----
+
+/**
+ * MiniMax server-side web search declaration for the Anthropic
+ * Messages API. Executed upstream inside the same request (no
+ * `tool_use` / `tool_result` round-trip). Billed per call
+ * (¥0.03 / $0.01). Still Beta upstream.
+ *
+ * Docs: https://platform.minimax.io/docs/guides/server-tools
+ */
+export const SERVER_WEB_SEARCH_TOOL = {
+	type: 'web_search_20250305',
+	name: 'web_search',
+} as const;
+
 // ---- Replay marker ----
 
 /** MIME type used to embed stateful replay markers in chat messages. */

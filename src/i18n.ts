@@ -23,6 +23,9 @@ const zh: Translations = {
 	'model.M3.detail': '历史模型：原生多模态、1M 上下文 Frontier Coding 模型',
 	'model.M3-Priority.detail': '历史模型 · M3 优先服务：响应更快、失败率更低（计费档位见 tooltip）',
 	'model.M3.1-Flash.detail': '新一代 Flash：原生多模态、1M 上下文 Frontier Coding 模型，思考深度可调',
+	'model.DeepSeek-Flash.detail': 'M Plan 内的 DeepSeek V4.1 Flash：1M 上下文、思考可开关、闲时五折',
+	// Server tools (MiniMax-hosted web_search)
+	'serverTools.searchMarker': '🔍 搜索：{0}',
 	// Thinking mode — dropdown labels (rendered in Copilot Chat model picker)
 	'thinking.on': '开启',
 	'thinking.off': '关闭',
@@ -286,6 +289,9 @@ const en: Translations = {
 	'model.M3.detail': 'Legacy: native multimodal, 1M context frontier coding model',
 	'model.M3-Priority.detail': 'Legacy: M3 with priority access — faster response, lower failure rate (see tooltip for billing)',
 	'model.M3.1-Flash.detail': 'Next-generation Flash: native multimodal, 1M context frontier coding model with tunable thinking depth',
+	'model.DeepSeek-Flash.detail': 'DeepSeek V4.1 Flash on M Plan: 1M context, thinking can be turned off, half price off-peak',
+	// Server tools (MiniMax-hosted web_search)
+	'serverTools.searchMarker': '🔍 Searched: {0}',
 	// Thinking mode — toggle / status labels
 	'thinking.on': 'On',
 	'thinking.off': 'Off',

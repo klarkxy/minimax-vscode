@@ -4,10 +4,12 @@ import { COPILOT_USAGE_DATA_PART_MIME } from '../consts';
 import { logger } from '../logger';
 import { t } from '../i18n';
 import type {
+	MiniMaxContentBlock,
 	MiniMaxRequest,
 	MiniMaxStreamEvent,
 	MiniMaxThinkingBlock,
 	MiniMaxUsage,
+	StreamCallbacks,
 } from '../types';
 
 /**
@@ -47,6 +49,15 @@ export interface StreamChatCompletionOptions {
 }
 
 /**
+ * How many extra requests we are willing to spend on `pause_turn`
+ * continuations. Each round is a full API call; the upstream only
+ * pauses when the model hit its server-tool round limit, so a handful
+ * of rounds is plenty and the cap keeps a pathological loop from
+ * burning the user's quota.
+ */
+const MAX_PAUSE_TURN_CONTINUATIONS = 4;
+
+/**
  * Stream a chat completion from the prepared MiniMax request and dispatch
  * stream events as VS Code language model response parts.
  *
@@ -81,83 +92,134 @@ export async function streamChatCompletion({
 	}
 
 	const tools = prepared.request.tools;
-	await prepared.client.streamChat(
-		prepared.request.model,
-		prepared.request.messages,
-		{ apiKey, baseUrl: prepared.baseUrl, modelDef: prepared.modelDef },
-		token,
-		prepared.request.system,
-		prepared.request.max_tokens,
-		tools,
-		prepared.request.thinking,
-		prepared.request.temperature,
-		prepared.request.top_p,
-		{
-			onContent: (content: string) => {
-				if (token.isCancellationRequested) return;
-				reportInitialResponseNoticeOnce(progress, state, initialResponseNotice);
-				progress.report(new vscode.LanguageModelTextPart(content));
-			},
 
-			onThinking: (text: string, signature?: string) => {
-				if (token.isCancellationRequested) return;
-				reportInitialResponseNoticeOnce(progress, state, initialResponseNotice);
-				handleThinking(text, signature, state, progress);
-			},
+	// Set when a response ends with `stop_reason: "pause_turn"` (the
+	// model exhausted its server-tool rounds without a final answer).
+	// The docs require appending that response verbatim as an assistant
+	// message and requesting again.
+	let pausedContent: MiniMaxContentBlock[] | undefined;
 
-			onToolCall: (toolCall: { id: string; name: string; inputJson: string }) => {
-				if (token.isCancellationRequested) return;
-				reportInitialResponseNoticeOnce(progress, state, initialResponseNotice);
-				handleToolCall(toolCall, state, progress);
-			},
-
-			onError: (error: Error) => {
-				// Cancellation is delivered as a stream-level error in
-				// the SDK adapter; treat it as a quiet abort instead of
-				// routing through the user-facing error path (which
-				// would surface a "request failed" toast for what is
-				// really "the user already moved on").
-				if (token.isCancellationRequested) return;
-				// Copilot Chat treats upstream quota / rate-limit errors as its
-				// own "quota exceeded" signal and pops a "reached the limit /
-				// upgrade" modal. MiniMax balance (402) and rate limits (429)
-				// are unrelated to Copilot quota, so surface them as plain
-				// in-chat text instead of throwing an error the host misinterprets.
-				if (
-					error instanceof MiniMaxRequestError &&
-					(error.status === 402 || error.status === 429)
-				) {
-					const userFacing = createUserFacingError(error);
-					progress.report(new vscode.LanguageModelTextPart(userFacing.message));
-					return;
-				}
-				throw createUserFacingError(error);
-			},
-
-			onDone: () => {
-				if (token.isCancellationRequested) return;
-				reportReplayMarkerOnce(prepared, state, progress);
-				finalizeReplayDiagnostics(
-					prepared.trailingToolResultIds,
-					state,
-					prepared.cacheDiagnostics,
-				);
-			},
-
-			onUsage: (usage: MiniMaxUsage) => {
-				if (token.isCancellationRequested) return;
-				const charsPerToken = updateCharsPerToken(
-					prepared.totalRequestChars,
-					usage,
-					getCharsPerToken(),
-				);
-				setCharsPerToken(charsPerToken);
-				prepared.cacheDiagnostics.onUsage(usage, charsPerToken);
-				reportCopilotContextUsage(progress, usage);
-				onUsageExternal?.(usage);
-			},
+	const callbacks: StreamCallbacks = {
+		onContent: (content: string) => {
+			if (token.isCancellationRequested) return;
+			reportInitialResponseNoticeOnce(progress, state, initialResponseNotice);
+			progress.report(new vscode.LanguageModelTextPart(content));
 		},
-	);
+
+		onThinking: (text: string, signature?: string) => {
+			if (token.isCancellationRequested) return;
+			reportInitialResponseNoticeOnce(progress, state, initialResponseNotice);
+			handleThinking(text, signature, state, progress);
+		},
+
+		onToolCall: (toolCall: { id: string; name: string; inputJson: string }) => {
+			if (token.isCancellationRequested) return;
+			reportInitialResponseNoticeOnce(progress, state, initialResponseNotice);
+			handleToolCall(toolCall, state, progress);
+		},
+
+		onServerToolUse: (call) => {
+			if (token.isCancellationRequested) return;
+			const query = typeof call.input?.query === 'string' ? call.input.query : '';
+			logger.info('[MiniMax server tool]', {
+				name: call.name,
+				query,
+			});
+			progress.report(
+				new vscode.LanguageModelTextPart(`\n\n${t('serverTools.searchMarker', query)}\n\n`),
+			);
+		},
+
+		onError: (error: Error) => {
+			// Cancellation is delivered as a stream-level error in
+			// the SDK adapter; treat it as a quiet abort instead of
+			// routing through the user-facing error path (which
+			// would surface a "request failed" toast for what is
+			// really "the user already moved on").
+			if (token.isCancellationRequested) return;
+			// Copilot Chat treats upstream quota / rate-limit errors as its
+			// own "quota exceeded" signal and pops a "reached the limit /
+			// upgrade" modal. MiniMax balance (402) and rate limits (429)
+			// are unrelated to Copilot quota, so surface them as plain
+			// in-chat text instead of throwing an error the host misinterprets.
+			if (
+				error instanceof MiniMaxRequestError &&
+				(error.status === 402 || error.status === 429)
+			) {
+				const userFacing = createUserFacingError(error);
+				progress.report(new vscode.LanguageModelTextPart(userFacing.message));
+				return;
+			}
+			throw createUserFacingError(error);
+		},
+
+		onDone: () => {
+			if (token.isCancellationRequested) return;
+			reportReplayMarkerOnce(prepared, state, progress);
+			finalizeReplayDiagnostics(
+				prepared.trailingToolResultIds,
+				state,
+				prepared.cacheDiagnostics,
+			);
+		},
+
+		onUsage: (usage: MiniMaxUsage) => {
+			if (token.isCancellationRequested) return;
+			const charsPerToken = updateCharsPerToken(
+				prepared.totalRequestChars,
+				usage,
+				getCharsPerToken(),
+			);
+			setCharsPerToken(charsPerToken);
+			prepared.cacheDiagnostics.onUsage(usage, charsPerToken);
+			reportCopilotContextUsage(progress, usage);
+			onUsageExternal?.(usage);
+		},
+
+		onMessageStop: (info) => {
+			if (info.stopReason === 'pause_turn' && info.content.length > 0) {
+				pausedContent = info.content;
+			}
+		},
+	};
+
+	for (let round = 0; ; round += 1) {
+		pausedContent = undefined;
+		await prepared.client.streamChat(
+			prepared.request.model,
+			prepared.request.messages,
+			{ apiKey, baseUrl: prepared.baseUrl, modelDef: prepared.modelDef },
+			token,
+			prepared.request.system,
+			prepared.request.max_tokens,
+			tools,
+			prepared.request.thinking,
+			prepared.request.temperature,
+			prepared.request.top_p,
+			callbacks,
+		);
+
+		if (!pausedContent || token.isCancellationRequested) {
+			return;
+		}
+		if (round >= MAX_PAUSE_TURN_CONTINUATIONS) {
+			logger.warn('server tools: pause_turn continuation limit reached', {
+				rounds: round,
+			});
+			return;
+		}
+
+		// Continue the paused turn: the upstream wants the previous
+		// response appended verbatim (thinking blocks with signatures,
+		// `server_tool_use`, `web_search_tool_result`, text) before it
+		// resumes. The blocks are raw upstream objects, so they are cast
+		// onto the local block union rather than re-serialised.
+		logger.info('server tools: continuing a paused turn', { round: round + 1 });
+		prepared.request.messages.push({
+			role: 'assistant',
+			content: pausedContent,
+		});
+	}
 }
 
 function reportInitialResponseNoticeOnce(

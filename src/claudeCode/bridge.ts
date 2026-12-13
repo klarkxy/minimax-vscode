@@ -24,10 +24,30 @@ import {
 	shadowedNames,
 	type EnvOwnership,
 } from './env';
-import { probeExistingProxy, startProxy, type MiniMaxTarget, type RunningProxy } from './proxy';
+import { isMiniMaxModelId, probeExistingProxy, startProxy, type MiniMaxTarget, type RunningProxy } from './proxy';
 
 /** How often a window that does not own the shared proxy checks whether it can take over. */
 const TAKEOVER_INTERVAL_MS = 5_000;
+
+/**
+ * `DeepSeek-Flash` is served by MiniMax on the M Plan, but its id does
+ * not start with `MiniMax`, so the default predicate would hand it to
+ * the passthrough upstream — which is exactly right for someone who is
+ * really talking to DeepSeek's own API (`deepseek-flash` is DeepSeek's
+ * id too). We therefore only route it to MiniMax when the user picked
+ * it as one of the routed tier models.
+ *
+ * Reads the settings on every call: the proxy is not restarted when a
+ * tier model changes, so a captured value would go stale.
+ */
+export function isConfiguredRoutedModel(model: string): boolean {
+	const trimmed = model.trim().toLowerCase();
+	if (trimmed !== 'deepseek-flash') {
+		return false;
+	}
+	const { models } = getClaudeCodeRoutingConfig();
+	return Object.values(models).some((value) => value.trim().toLowerCase() === trimmed);
+}
 
 const CLAUDE_CODE_EXTENSION_ID = 'anthropic.claude-code';
 
@@ -155,6 +175,7 @@ export class ClaudeCodeBridge implements vscode.Disposable {
 				secret: this.secret(),
 				missingKeyMessage: t('claudeCode.missingKey'),
 				forbiddenMessage: t('claudeCode.forbidden'),
+				isMiniMaxModel: (model) => isMiniMaxModelId(model) || isConfiguredRoutedModel(model),
 				// M4 / M3.1-Flash always think; Claude Code's own thinking /
 				// sampling fields would make the upstream answer 400.
 				resolveForcedThinking: (apiModelId) => {

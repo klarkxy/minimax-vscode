@@ -141,11 +141,13 @@ export function toChatInfo(
 		// showing a toggle on M2.x would be a misleading no-op.
 		// M3.1-Flash cannot turn thinking off; it gets the depth
 		// dropdown (`output_config.effort`) instead.
-		...(m.thinking.supportsEffort
-			? { configurationSchema: buildReasoningEffortSchema() }
-			: m.thinking.supportsAdaptive
-				? { configurationSchema: buildThinkingEnabledSchema() }
-				: {}),
+		...(m.thinking.supportsEffort && m.thinking.supportsAdaptive
+			? { configurationSchema: buildThinkingAndEffortSchema() }
+			: m.thinking.supportsEffort
+				? { configurationSchema: buildReasoningEffortSchema() }
+				: m.thinking.supportsAdaptive
+					? { configurationSchema: buildThinkingEnabledSchema() }
+					: {}),
 		...toModelCostInfo(m),
 	};
 }
@@ -269,6 +271,20 @@ function buildReasoningEffortSchema(): vscode.LanguageModelConfigurationSchema {
 				default: DEFAULT_REASONING_EFFORT,
 				group: 'navigation',
 			},
+		},
+	} as vscode.LanguageModelConfigurationSchema;
+}
+
+/**
+ * Combined schema for models that can both turn thinking off and tune
+ * its depth (DeepSeek V4.1 Flash). M4 / M3.1-Flash cannot be turned
+ * off, so they keep the depth-only dropdown.
+ */
+function buildThinkingAndEffortSchema(): vscode.LanguageModelConfigurationSchema {
+	return {
+		properties: {
+			...buildThinkingEnabledSchema().properties,
+			...buildReasoningEffortSchema().properties,
 		},
 	} as vscode.LanguageModelConfigurationSchema;
 }

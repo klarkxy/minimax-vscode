@@ -2,6 +2,16 @@
 
 > 英文版见 [CHANGELOG.md](./CHANGELOG.md)。
 
+## 未发布
+
+### 新增 — M Plan 里的 DeepSeek V4.1 Flash
+
+- **新增 picker 条目：`DeepSeek V4.1 Flash`（`DeepSeek-Flash`）。** MiniMax 于 2026-12-13 把自部署的 DeepSeek V4.1 Flash 纳入 M Plan 全档位，走同一套 Anthropic 兼容接口，picker id 为 `DeepSeek-Flash`。已对线上端点实测：1M 上下文（~530K token 的 prompt 成功，~1.1M 返回 HTTP 400）、支持工具调用与图片输入、不支持视频输入，并且**接受** `thinking: { type: "disabled" }`（与 M4 / M3.1-Flash 不同），所以 picker 里同时给出「思考开关」和 `output_config.effort` 深度下拉。价格与 DeepSeek 官方刊例一致，picker 显示高峰时段价（每百万 token ¥2 / ¥8 / ¥0.04，海外 $0.30 / $1.20 / $0.006），tooltip 注明闲时五折。已加入 `minimax.visibleModels` 默认值与 Claude Code 采集白名单。
+
+### 新增 — 服务端联网搜索（默认关闭）
+
+- **`minimax.serverTools.webSearch`（默认 `false`）。** 开启后每次对话请求都会声明 MiniMax 服务端工具 `{ type: "web_search_20250305", name: "web_search" }`，模型在 MiniMax 服务端完成搜索并直接作答——不需要 `uvx` MCP 进程，也不需要 `tool_use` / `tool_result` 回传。每次搜索单独计费（¥0.03 / $0.01）。`server_tool_use` 会在对话里显示为 `🔍` 标记并写入输出通道；若响应以 `stop_reason: "pause_turn"` 结束（搜索轮次到上限、尚无最终答案），扩展会把该次 content 原样追加为 assistant 消息再请求一次，最多续跑 4 轮。
+
 ## 2.8.0 — 2026-12-04
 
 ### 新增 — MiniMax M4

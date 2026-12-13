@@ -24,7 +24,7 @@ export const isChineseLocale = isChineseLocaleShared;
  * `localizeModelPricing()` based on the user's `minimax.apiBaseUrl` and
  * `vscode.env.language`.
  */
-type PricingKey = 'm4' | 'm31Flash' | 'm3' | 'm3Large' | 'm3Priority' | 'm3LargePriority';
+type PricingKey = 'm4' | 'm31Flash' | 'm3' | 'm3Large' | 'm3Priority' | 'm3LargePriority' | 'deepseekFlash';
 
 const PRICING_CNY: Record<PricingKey, ModelPricing> = {
 	/** M4 — flat rate across the whole 1M context (no >512K tier). */
@@ -87,6 +87,21 @@ const PRICING_CNY: Record<PricingKey, ModelPricing> = {
 		currency: 'CNY',
 		note: '>512K 输入限量供应，需联系销售；优先服务按对应标准档位价格的 1.5 倍计费',
 	},
+	/**
+	 * DeepSeek V4.1 Flash hosted by MiniMax — the API price tracks
+	 * DeepSeek's own list price, including its peak / off-peak split,
+	 * and M Plan adds its own usage multiplier on top. We advertise
+	 * the **peak** rate; off-peak is half of it.
+	 * Source: https://api-docs.deepseek.com/zh-cn/quick_start/pricing
+	 */
+	deepseekFlash: {
+		input: 2,
+		output: 8,
+		cacheRead: 0.04,
+		cacheWrite: null,
+		currency: 'CNY',
+		note: 'DeepSeek 官方刊例价（高峰时段）。闲时五折：北京时间周一至周五 9:00–12:00、14:00–18:00 为高峰，其余时段（含周末与法定节假日）按一半计费。M Plan 另有用量倍率。',
+	},
 };
 
 const PRICING_USD: Record<PricingKey, ModelPricing> = {
@@ -140,6 +155,19 @@ const PRICING_USD: Record<PricingKey, ModelPricing> = {
 		cacheWrite: null,
 		currency: 'USD',
 		note: '>512K input tokens are limited-availability; contact sales. Priority requests billed at 1.5× the corresponding standard-tier rate.',
+	},
+	/**
+	 * DeepSeek V4.1 Flash hosted by MiniMax — peak rate from DeepSeek's
+	 * own list price; off-peak is half. See the CNY table for the
+	 * rationale. Source: https://api-docs.deepseek.com/quick_start/pricing
+	 */
+	deepseekFlash: {
+		input: 0.3,
+		output: 1.2,
+		cacheRead: 0.006,
+		cacheWrite: null,
+		currency: 'USD',
+		note: "DeepSeek list price (peak). Off-peak is half: peak hours are 01:00–04:00 and 06:00–10:00 UTC, Monday through Friday, excluding Chinese public holidays. M Plan applies its own usage multiplier.",
 	},
 };
 
@@ -361,6 +389,36 @@ const MODEL_TEMPLATES: ModelTemplate[] = [
 			supportsEffort: true,
 		},
 		pricingKey: 'm31Flash',
+		priceCategory: 'low',
+	},
+	{
+		id: 'DeepSeek-Flash',
+		name: 'DeepSeek V4.1 Flash',
+		family: 'minimax',
+		version: '4.1-flash',
+		detail: 'DeepSeek V4.1 Flash hosted on M Plan (1M context, thinking can be turned off)',
+		contextLength: 1_000_000,
+		// 1M context per DeepSeek's spec; verified against the MiniMax
+		// endpoint (a ~530K-token prompt succeeds, ~1.1M returns 400).
+		maxInputTokens: 1_000_000,
+		// Display-only `0`, same picker-column rule as M3 — see the
+		// long comment on the M3 template.
+		maxOutputTokens: 0,
+		capabilities: {
+			toolCalling: MINIMAX_TOOLS_LIMIT,
+			imageInput: true,
+			videoInput: false,
+			thinking: true,
+		},
+		// Unlike M4 / M3.1-Flash, `thinking: { type: "disabled" }` is
+		// accepted here, so the picker gets both the on/off switch and
+		// the `output_config.effort` depth dropdown.
+		thinking: {
+			supportsBudget: false,
+			supportsAdaptive: true,
+			supportsEffort: true,
+		},
+		pricingKey: 'deepseekFlash',
 		priceCategory: 'low',
 	},
 ];

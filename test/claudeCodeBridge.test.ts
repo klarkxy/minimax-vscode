@@ -12,7 +12,8 @@ import * as http from 'node:http';
 import * as net from 'node:net';
 import * as vscode from 'vscode';
 
-import { ClaudeCodeBridge } from '../src/claudeCode/bridge';
+import { ClaudeCodeBridge, isConfiguredRoutedModel } from '../src/claudeCode/bridge';
+import { isMiniMaxModelId } from '../src/claudeCode/proxy';
 import { MANAGED_ENV_NAMES } from '../src/claudeCode/env';
 import { mockConfig, mockState } from './helpers/vscodeMock';
 
@@ -297,3 +298,22 @@ function isListening(target: number): Promise<boolean> {
 		socket.once('error', () => resolve(false));
 	});
 }
+
+describe('DeepSeek-Flash routing', () => {
+	it('only routes DeepSeek-Flash to MiniMax when a tier model asks for it', () => {
+		// Not configured: a `deepseek-flash` request belongs to whatever
+		// passthrough upstream the user is actually talking to.
+		assert.equal(isConfiguredRoutedModel('DeepSeek-Flash'), false);
+		assert.equal(isConfiguredRoutedModel('deepseek-flash'), false);
+
+		mockConfig['minimax.claudeCode.routing.sonnetModel'] = 'DeepSeek-Flash';
+		assert.equal(isConfiguredRoutedModel('DeepSeek-Flash'), true);
+		assert.equal(isConfiguredRoutedModel(' deepseek-flash '), true);
+
+		// Other DeepSeek ids stay on the passthrough upstream.
+		assert.equal(isConfiguredRoutedModel('deepseek-v4-flash'), false);
+		assert.equal(isConfiguredRoutedModel('deepseek-reasoner'), false);
+		// MiniMax ids keep using the default predicate.
+		assert.equal(isMiniMaxModelId('MiniMax-M4'), true);
+	});
+});

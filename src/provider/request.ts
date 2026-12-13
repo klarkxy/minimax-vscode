@@ -1,11 +1,11 @@
 import * as vscode from 'vscode';
 import { AuthManager } from '../auth';
 import { MiniMaxClient } from '../client';
-import { resolveApiModelId, getMaxTokens } from '../config';
-import { CONFIG_SECTION } from '../consts';
+import { resolveApiModelId, getMaxTokens, getServerWebSearchEnabled } from '../config';
+import { CONFIG_SECTION, SERVER_WEB_SEARCH_TOOL } from '../consts';
 import { t } from '../i18n';
 import { findModelById } from '../models/registry';
-import type { ConvertedConversation, MiniMaxRequest, ReasoningEffort } from '../types';
+import type { ConvertedConversation, MiniMaxRequest, MiniMaxServerTool, ReasoningEffort } from '../types';
 import { convertMessages, countMessageChars } from './convert';
 import {
 	classifyMiniMaxRequest,
@@ -145,7 +145,12 @@ export async function prepareChatRequest({
 	const converted = convertMessages(messages, modelInfo.id);
 	const terminalGuidance = buildTerminalGuidance();
 	const systemPrompt = appendTerminalGuidanceToSystemPrompt(converted.systemPrompt, terminalGuidance);
-	const tools = prepareRequestTools(modelDef?.capabilities.toolCalling, options, terminalGuidance);
+	const tools = prepareRequestTools(
+		modelDef?.capabilities.toolCalling,
+		options,
+		terminalGuidance,
+		getServerWebSearchEnabled() ? [SERVER_WEB_SEARCH_TOOL] : undefined,
+	);
 
 	const totalRequestChars = countMessageChars(converted);
 
@@ -399,18 +404,15 @@ export function buildThinkingPayload(
 	if (!modelDef?.capabilities.thinking) {
 		return undefined;
 	}
+	// Models that honour the binary switch (M3, DeepSeek V4.1 Flash) get
+	// whatever the picker dropdown says.
+	if (modelDef.thinking.supportsAdaptive) {
+		return { type: effort };
+	}
 	// M4 / M3.1-Flash always think and answer `disabled` with HTTP 400,
 	// so they always get `adaptive`; depth goes via `output_config`.
 	if (modelDef.thinking.supportsEffort) {
 		return { type: 'adaptive' };
-	}
-	// M3 honours both `adaptive` and `disabled` (the docs explicitly
-	// say M3 thinking can be turned off). M2.x does not — even if we
-	// send `disabled`, the gateway keeps thinking on; emitting
-	// `disabled` would be a no-op so we still emit `adaptive` here for
-	// the typed field to keep the body shape predictable.
-	if (modelDef.thinking.supportsAdaptive) {
-		return { type: effort };
 	}
 	// M2.x series: the gateway has no typed `thinking` field, so we
 	// omit the block entirely. The reasoning text still arrives
