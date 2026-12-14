@@ -51,8 +51,8 @@ test('registry: M4 is registered, leads the picker order, and is multimodal', ()
 	assert.equal(m4.capabilities.imageInput, true);
 	assert.equal(m4.capabilities.videoInput, true);
 	assert.equal(m4.capabilities.thinking, true);
-	assert.equal(m4.thinking.supportsEffort, true);
-	assert.equal(m4.thinking.supportsAdaptive, false);
+	assert.equal(m4.thinking.depthMode, 'effort');
+	assert.equal(m4.thinking.toggleMode, 'always-on');
 	assert.equal(m4.maxInputTokens, 1_000_000);
 	assert.equal(m4.maxOutputTokens, 0);
 });

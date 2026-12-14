@@ -101,6 +101,40 @@ export interface MiniMaxTool {
 	input_schema: Record<string, unknown>;
 }
 
+/**
+ * Server tool declaration (MiniMax "Server Tools", currently Beta).
+ * Unlike a client tool it carries a versioned `type` instead of an
+ * `input_schema`, and MiniMax executes it on the server inside the
+ * same request — no `tool_use` / `tool_result` round-trip.
+ *
+ * Docs: https://platform.minimax.io/docs/guides/server-tools
+ */
+export interface MiniMaxServerTool {
+	type: 'web_search_20250305';
+	name: 'web_search';
+}
+
+export type MiniMaxRequestTool = MiniMaxTool | MiniMaxServerTool;
+
+/**
+ * Server tools are declared by a versioned `type` and carry no
+ * `input_schema`; client tools never carry a `type`. The string `type`
+ * is therefore the discriminator.
+ */
+export function isServerToolEntry(tool: unknown): tool is MiniMaxServerTool {
+	return (
+		!!tool &&
+		typeof tool === 'object' &&
+		typeof (tool as { type?: unknown }).type === 'string'
+	);
+}
+
+/** Content block we do not model explicitly (e.g. `server_tool_use`,
+ *  `web_search_tool_result`). Kept verbatim so a `pause_turn`
+ *  continuation can append the assistant content exactly as the
+ *  upstream returned it. */
+export type MiniMaxRawBlock = { type: string } & Record<string, unknown>;
+
 // ---- Request params ----
 
 export type MiniMaxRequest = {
@@ -111,7 +145,7 @@ export type MiniMaxRequest = {
 	stream: boolean;
 	temperature?: number;
 	top_p?: number;
-	tools?: MiniMaxTool[];
+	tools?: MiniMaxRequestTool[];
 	tool_choice?: { type: 'auto' | 'any' | 'tool'; name?: string };
 	thinking?: {
 		type: 'adaptive' | 'disabled';
@@ -137,7 +171,8 @@ export type MiniMaxStreamEvent =
 			content_block:
 				| MiniMaxTextBlock
 				| MiniMaxToolUseBlock
-				| MiniMaxThinkingBlock;
+				| MiniMaxThinkingBlock
+				| MiniMaxRawBlock;
 	  }
 	| {
 			type: 'content_block_delta';
@@ -162,6 +197,20 @@ export interface StreamCallbacks {
 	onError: (error: Error) => void;
 	onDone: () => void;
 	onUsage?: (usage: MiniMaxUsage) => void;
+	/**
+	 * A server tool (`web_search`) the model invoked on MiniMax's side.
+	 * Purely informational — the result block that follows is already
+	 * part of the same response and needs no client round-trip.
+	 */
+	onServerToolUse?: (call: { id: string; name: string; input: Record<string, unknown> }) => void;
+	/**
+	 * Fired once per response, just before `onDone`, with the stop
+	 * reason and the full assistant content. `pause_turn` means the
+	 * model hit the server-tool round limit without a final answer;
+	 * the caller must append `content` as an assistant message and
+	 * request again to let the turn finish.
+	 */
+	onMessageStop?: (info: { stopReason?: string; content: MiniMaxContentBlock[] }) => void;
 }
 
 // ---- Model definitions ----
@@ -194,6 +243,33 @@ export const REASONING_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
 export type ReasoningEffort = (typeof REASONING_EFFORT_LEVELS)[number];
 /** Upstream default when `output_config.effort` is omitted. */
 export const DEFAULT_REASONING_EFFORT: ReasoningEffort = 'max';
+
+/**
+ * How the `thinking` on/off switch behaves for a model.
+ *
+ * - `none` — the gateway has no typed `thinking` field for this model
+ *   family, so no `thinking` block is sent at all.
+ * - `always-on` — thinking cannot be turned off; sending
+ *   `{ type: "disabled" }` returns HTTP 400 (M4 / M3.1-Flash).
+ * - `switchable` — the picker offers the on/off dropdown and the
+ *   request honours `disabled` (M3, DeepSeek V4.1 Flash).
+ */
+export type ThinkingToggleMode = 'none' | 'always-on' | 'switchable';
+
+/** How thinking depth is tuned: `effort` sends `output_config.effort`. */
+export type ThinkingDepthMode = 'none' | 'effort';
+
+/**
+ * Thinking capability of a model, as two independent modes. They are
+ * deliberately NOT booleans: a model can be switchable *and* expose an
+ * effort scale (DeepSeek V4.1 Flash), so the picker schema, the request
+ * body and the sampling guard are all driven by these two fields rather
+ * than by the order of `if` branches over boolean combinations.
+ */
+export interface ModelThinking {
+	toggleMode: ThinkingToggleMode;
+	depthMode: ThinkingDepthMode;
+}
 
 export interface ModelDefinition {
 	id: string;
@@ -240,17 +316,23 @@ export interface ModelDefinition {
 		imageInput?: boolean;
 		videoInput?: boolean;
 		thinking: boolean;
+		/**
+		 * Whether MiniMax's server tools (`web_search`) may be declared
+		 * on requests for this model. Verified per model against the live
+		 * endpoint; a model without this flag never receives a server
+		 * tool, even when `minimax.serverTools.webSearch` is on.
+		 */
+		serverTools?: boolean;
 	};
-	thinking: {
-		supportsBudget: boolean;
-		/** `thinking.type` can be switched between `adaptive` and `disabled` (M3). */
-		supportsAdaptive: boolean;
-		/** Thinking is always on and its depth is tuned with
-		 *  `output_config.effort` (M4 / M3.1-Flash). Mutually exclusive
-		 *  with `supportsAdaptive`: such a model returns 400 for
-		 *  `disabled`. */
-		supportsEffort?: boolean;
-	};
+	thinking: ModelThinking;
+	/**
+	 * Claude Code routing: the id does not start with `MiniMax-`, so the
+	 * proxy must not claim it by default — the request may be aimed at
+	 * someone else's Anthropic-compatible API (DeepSeek's own id is
+	 * `deepseek-flash`). It is routed to MiniMax only when the user
+	 * explicitly picked it as a routed tier model.
+	 */
+	routedWhenConfigured?: boolean;
 	pricing: ModelPricing;
 	/**
 	 * Rough price tier for the VS Code model picker's cost column.
@@ -261,8 +343,9 @@ export interface ModelDefinition {
 	 * Optional per-model sampling overrides. When set, the values are
 	 * passed to the API as-is. The Anthropic `thinking: { type:
 	 * "adaptive" }` constraint still wins over these: when thinking is
-	 * on we force `temperature: 1` and drop `top_p` regardless of
-	 * what's configured here.
+	 * `adaptive` we force `temperature: 1` and drop `top_p` regardless
+	 * of what's configured here. With `thinking: { type: "disabled" }`
+	 * (or no thinking field at all) the configured values are sent.
 	 */
 	sampling?: {
 		temperature?: number;

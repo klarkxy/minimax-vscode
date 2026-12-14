@@ -171,6 +171,19 @@ export function getStabilizeToolListEnabled(): boolean {
 	return config.get<boolean>('experimental.stabilizeToolList', false);
 }
 
+/**
+ * Whether to declare MiniMax's server-side `web_search` tool
+ * (`{ type: "web_search_20250305", name: "web_search" }`) on every
+ * chat request. Off by default: each search is billed separately
+ * (¥0.03 / $0.01 per call) and the feature is still Beta upstream.
+ *
+ * Docs: https://platform.minimax.io/docs/guides/server-tools
+ */
+export function getServerWebSearchEnabled(): boolean {
+	const config = vscode.workspace.getConfiguration(CONFIG_SECTION);
+	return config.get<boolean>('serverTools.webSearch', false);
+}
+
 export interface ClaudeCodeRoutingConfig {
 	enabled: boolean;
 	port: number;
@@ -253,6 +266,7 @@ export function getClaudeCodePollIntervalMs(): number {
 export const DEFAULT_CLAUDE_CODE_ALLOWED_MODELS: readonly string[] = [
 	'MiniMax-M4',
 	'MiniMax-M3.1-Flash',
+	'DeepSeek-Flash',
 	// Retired preview id: still counted so historical Claude Code logs
 	// keep showing up in the dashboard.
 	'MiniMax-M3.1-Flash-Preview',

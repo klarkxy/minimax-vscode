@@ -24,10 +24,33 @@ import {
 	shadowedNames,
 	type EnvOwnership,
 } from './env';
-import { probeExistingProxy, startProxy, type MiniMaxTarget, type RunningProxy } from './proxy';
+import { isMiniMaxModelId, probeExistingProxy, startProxy, type MiniMaxTarget, type RunningProxy } from './proxy';
 
 /** How often a window that does not own the shared proxy checks whether it can take over. */
 const TAKEOVER_INTERVAL_MS = 5_000;
+
+/**
+ * Whether a model id that the default predicate does NOT claim (i.e.
+ * one that does not start with `MiniMax`) should still be routed to
+ * MiniMax. The registry marks such models with `routedWhenConfigured`:
+ * their id is not MiniMax-specific, so a bare request may be aimed at
+ * someone else's API (`deepseek-flash` is DeepSeek's own id too), and we
+ * only claim it when the user explicitly picked it as a routed tier
+ * model.
+ *
+ * Reads the registry and the settings on every call: the proxy is not
+ * restarted when a tier model changes, so a captured value would go
+ * stale.
+ */
+export function isConfiguredRoutedModel(model: string): boolean {
+	const trimmed = model.trim().toLowerCase();
+	const def = getModels().find((candidate) => candidate.id.toLowerCase() === trimmed);
+	if (!def?.routedWhenConfigured) {
+		return false;
+	}
+	const { models } = getClaudeCodeRoutingConfig();
+	return Object.values(models).some((value) => value.trim().toLowerCase() === trimmed);
+}
 
 const CLAUDE_CODE_EXTENSION_ID = 'anthropic.claude-code';
 
@@ -155,13 +178,14 @@ export class ClaudeCodeBridge implements vscode.Disposable {
 				secret: this.secret(),
 				missingKeyMessage: t('claudeCode.missingKey'),
 				forbiddenMessage: t('claudeCode.forbidden'),
+				isMiniMaxModel: (model) => isMiniMaxModelId(model) || isConfiguredRoutedModel(model),
 				// M4 / M3.1-Flash always think; Claude Code's own thinking /
 				// sampling fields would make the upstream answer 400.
 				resolveForcedThinking: (apiModelId) => {
 					const def = findModelById(apiModelId);
 					return def?.capabilities.thinking === true
-						&& def.thinking.supportsAdaptive !== true
-						&& def.thinking.supportsEffort === true;
+						&& def.thinking.toggleMode === 'always-on'
+						&& def.thinking.depthMode === 'effort';
 				},
 				logger,
 			});

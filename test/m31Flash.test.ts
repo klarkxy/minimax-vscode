@@ -41,8 +41,8 @@ test('registry: the GA id replaces the preview id', () => {
 	const flash = findModelById(FLASH)!;
 	assert.equal(flash.capabilities.imageInput, true);
 	assert.equal(flash.capabilities.videoInput, true);
-	assert.equal(flash.thinking.supportsEffort, true);
-	assert.equal(flash.thinking.supportsAdaptive, false);
+	assert.equal(flash.thinking.depthMode, 'effort');
+	assert.equal(flash.thinking.toggleMode, 'always-on');
 });
 
 test('registry: flat pricing in CNY and USD', () => {

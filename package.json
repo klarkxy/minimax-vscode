@@ -177,6 +177,7 @@
             "enum": [
               "MiniMax-M4",
               "MiniMax-M3.1-Flash",
+              "DeepSeek-Flash",
               "MiniMax-M3",
               "MiniMax-M3-Priority"
             ]
@@ -184,12 +185,13 @@
           "default": [
             "MiniMax-M4",
             "MiniMax-M3.1-Flash",
+            "DeepSeek-Flash",
             "MiniMax-M3",
             "MiniMax-M3-Priority"
           ],
           "uniqueItems": true,
           "scope": "application",
-          "markdownDescription": "Programming text models (M4 / M3.1-Flash / M3) for Token Plan. `MiniMax-M4` is the current flagship — 3T parameters, open weights, the full 1M context at one flat rate, and always-on thinking whose depth (`low` … `max`) is picked in the model picker. `MiniMax-M3.1-Flash` is the cheaper everyday model with the same always-on thinking and 1M context. A retired `MiniMax-M3.1-Flash-Preview` entry is rewritten to `MiniMax-M3.1-Flash` on startup. M3 / M3-Priority are still served, but the platform lists them as legacy models (M3: officially 1M context, effective 512K until the >512K tier is fully rolled out). Retired `MiniMax-M2.7` / `MiniMax-M2.7-highspeed` entries are rewritten to `MiniMax-M3.1-Flash` on startup. `MiniMax-M3-Priority` is the same upstream model routed via `service_tier: \"priority\"` for faster responses and lower failure rate, billed at 1.5× the standard per-token rate. MiniMax no longer recommends M2.5 and earlier."
+          "markdownDescription": "Programming text models for the Token Plan. `MiniMax-M4` is the current flagship — 3T parameters, open weights, the full 1M context at one flat rate, and always-on thinking whose depth (`low` … `max`) is picked in the model picker. `MiniMax-M3.1-Flash` is the cheaper everyday model with the same always-on thinking and 1M context. `DeepSeek-Flash` is DeepSeek V4.1 Flash hosted by MiniMax (M Plan, all tiers): 1M context, thinking can be switched off, priced at DeepSeek's list rate with half price off-peak. A retired `MiniMax-M3.1-Flash-Preview` entry is rewritten to `MiniMax-M3.1-Flash` on startup. M3 / M3-Priority are still served, but the platform lists them as legacy models (M3: officially 1M context, effective 512K until the >512K tier is fully rolled out). Retired `MiniMax-M2.7` / `MiniMax-M2.7-highspeed` entries are rewritten to `MiniMax-M3.1-Flash` on startup. `MiniMax-M3-Priority` is the same upstream model routed via `service_tier: \"priority\"` for faster responses and lower failure rate, billed at 1.5× the standard per-token rate. MiniMax no longer recommends M2.5 and earlier."
         },
         "minimax.maxOutputTokens": {
           "type": "number",
@@ -292,10 +294,16 @@
             "experimental"
           ]
         },
+        "minimax.serverTools.webSearch": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "markdownDescription": "Declare MiniMax's server-side `web_search` tool (`{ \"type\": \"web_search_20250305\", \"name\": \"web_search\" }`) on Copilot Chat's main agent requests. The model runs the search on MiniMax's servers inside the same request — no extra round-trip and no `uvx` MCP process. **Off by default:** each search is billed separately (¥0.03 / $0.01 per call) against your M Plan quota, and the feature is still Beta upstream. The tool is only sent for models that support it (M4 / M3.1-Flash / DeepSeek V4.1 Flash / M3), only to MiniMax-operated endpoints, and never on background helper requests (todo tracker, settings resolver, terminal steering, titles, summaries). See the [Server Tools docs](https://platform.minimax.io/docs/guides/server-tools)."
+        },
         "minimax.sampling": {
           "type": "object",
           "default": {},
-          "markdownDescription": "Per-model sampling overrides. Map a model ID (`MiniMax-M4`, `MiniMax-M3.1-Flash`, `MiniMax-M3`, `MiniMax-M3-Priority`) to a `{ temperature?, topP?, topK?, frequencyPenalty? }` object. Each field is optional; unset fields fall back to the API default. **Ignored when thinking is on** for `temperature` and `topP` (Anthropic's `thinking: { type: 'adaptive' }` constraint forces `temperature: 1` and drops `topP`). Restart the chat session after changing.",
+          "markdownDescription": "Per-model sampling overrides. Map a model ID (`MiniMax-M4`, `MiniMax-M3.1-Flash`, `DeepSeek-Flash`, `MiniMax-M3`, `MiniMax-M3-Priority`) to a `{ temperature?, topP?, topK?, frequencyPenalty? }` object. Each field is optional; unset fields fall back to the API default. **Ignored while thinking is `adaptive`** for `temperature` and `topP` (Anthropic's `thinking: { type: 'adaptive' }` constraint forces `temperature: 1` and drops `topP`); they apply when the model has thinking switched off. Restart the chat session after changing.",
           "additionalProperties": {
             "type": "object",
             "properties": {
@@ -309,7 +317,7 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 1,
-                "markdownDescription": "Overrides `top_p` (nucleus sampling). Ignored when thinking is on."
+                "markdownDescription": "Overrides `top_p` (nucleus sampling). Ignored while thinking is `adaptive`."
               },
               "topK": {
                 "type": "integer",
@@ -392,6 +400,7 @@
           "default": [
             "MiniMax-M4",
             "MiniMax-M3.1-Flash",
+            "DeepSeek-Flash",
             "MiniMax-M3.1-Flash-Preview",
             "MiniMax-M3",
             "MiniMax-M3-Priority",

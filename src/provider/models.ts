@@ -15,14 +15,14 @@ import {
  * Anthropic-compatible endpoint (see the docs at
  * https://platform.minimax.io/docs/api-reference/text-anthropic-api):
  *   - `adaptive` — keep the default reasoning trace
- *   - `disabled` — turn the typed `thinking` block off (M3 only;
- *     M2.x will keep thinking on regardless, per the docs)
+ *   - `disabled` — turn the typed `thinking` block off (only on
+ *     `switchable` models: M3 and DeepSeek V4.1 Flash)
  *
- * There is no `budget_tokens`. MiniMax-M3.1-Flash is the exception to
- * the binary switch: its thinking is always on (`disabled` returns
- * 400) and its depth is tuned with `output_config.effort`
+ * There is no `budget_tokens`. Depth is a second, independent axis:
+ * models with `thinking.depthMode === 'effort'` (M4 / M3.1-Flash /
+ * DeepSeek V4.1 Flash) tune it with `output_config.effort`
  * (`low` … `max`), surfaced as a second dropdown keyed by
- * `REASONING_EFFORT_KEY` on models with `thinking.supportsEffort`.
+ * `REASONING_EFFORT_KEY`.
  *
  * The on/off switch is surfaced in Copilot Chat's model picker as a
  * per-model `configurationSchema` dropdown — the same path
@@ -135,17 +135,18 @@ export function toChatInfo(
 		// Mirrors the `deepseek-v4-for-copilot` reasoningEffort dropdown
 		// — the dropdown is the single source of truth, no fallback
 		// setting or command is required.
-		// We only attach the schema to models whose `thinking.supportsAdaptive`
-		// flag is true — M2.x is also a "thinking" model by capability
-		// but the API silently ignores `disabled` for the M2 family, so
-		// showing a toggle on M2.x would be a misleading no-op.
-		// M3.1-Flash cannot turn thinking off; it gets the depth
-		// dropdown (`output_config.effort`) instead.
-		...(m.thinking.supportsEffort
-			? { configurationSchema: buildReasoningEffortSchema() }
-			: m.thinking.supportsAdaptive
-				? { configurationSchema: buildThinkingEnabledSchema() }
-				: {}),
+		// The schema is driven by the two thinking modes, not by boolean
+		// combinations: `switchable` adds the on/off dropdown, `effort`
+		// adds the depth dropdown, and a model with both (DeepSeek V4.1
+		// Flash) gets both rows. A model with `toggleMode: 'none'` gets
+		// no dropdown at all.
+		...(m.thinking.depthMode === 'effort' && m.thinking.toggleMode === 'switchable'
+			? { configurationSchema: buildThinkingAndEffortSchema() }
+			: m.thinking.depthMode === 'effort'
+				? { configurationSchema: buildReasoningEffortSchema() }
+				: m.thinking.toggleMode === 'switchable'
+					? { configurationSchema: buildThinkingEnabledSchema() }
+					: {}),
 		...toModelCostInfo(m),
 	};
 }
@@ -253,7 +254,8 @@ function buildThinkingEnabledSchema(): vscode.LanguageModelConfigurationSchema {
 
 /**
  * Build the thinking-depth dropdown for models with
- * `thinking.supportsEffort` (M3.1-Flash). The selection arrives as
+ * `thinking.depthMode === 'effort'` (M4 / M3.1-Flash / DeepSeek V4.1
+ * Flash). The selection arrives as
  * `options.modelConfiguration[REASONING_EFFORT_KEY]` and is sent as
  * `output_config.effort`. Defaults to `max`, the upstream default.
  */
@@ -274,16 +276,31 @@ function buildReasoningEffortSchema(): vscode.LanguageModelConfigurationSchema {
 }
 
 /**
- * Resolve the thinking depth for a model with `thinking.supportsEffort`.
- * Returns `undefined` for every other model, so no `output_config` is
- * sent to them. Unknown values fall back to the upstream default `max`.
+ * Combined schema for models that can both turn thinking off and tune
+ * its depth (DeepSeek V4.1 Flash). M4 / M3.1-Flash cannot be turned
+ * off, so they keep the depth-only dropdown.
+ */
+function buildThinkingAndEffortSchema(): vscode.LanguageModelConfigurationSchema {
+	return {
+		properties: {
+			...buildThinkingEnabledSchema().properties,
+			...buildReasoningEffortSchema().properties,
+		},
+	} as vscode.LanguageModelConfigurationSchema;
+}
+
+/**
+ * Resolve the thinking depth for a model with
+ * `thinking.depthMode === 'effort'`. Returns `undefined` for every
+ * other model, so no `output_config` is sent to them. Unknown values
+ * fall back to the upstream default `max`.
  */
 export function getConfiguredReasoningEffort(
 	modelId: string,
 	options?: ModelConfigurationOptions,
 ): ReasoningEffort | undefined {
 	const modelDef = findModelById(modelId);
-	if (!modelDef?.thinking.supportsEffort) {
+	if (modelDef?.thinking.depthMode !== 'effort') {
 		return undefined;
 	}
 	const configured = options?.modelConfiguration?.[REASONING_EFFORT_KEY]
@@ -297,13 +314,13 @@ export function getConfiguredReasoningEffort(
  * Resolve the per-model thinking switch. The decision is made in
  * two steps:
  *
- *   1. Look up the model definition and read `thinking.supportsAdaptive`.
- *      Models that cannot be turned off (M2.x, per the docs) short-
- *      circuit to `'adaptive'`, and a future thinking-capable model
- *      that *can* be disabled will be picked up automatically without
- *      editing this function. Previously this compared the model ID
- *      against the literal `'MiniMax-M3'` string, which silently
- *      regressed as soon as a new model was added.
+ *   1. Look up the model definition and read `thinking.toggleMode`.
+ *      Only `switchable` models can be turned off (M3, DeepSeek V4.1
+ *      Flash); `always-on` models answer `disabled` with HTTP 400 and
+ *      `none` models have no typed field, so both short-circuit to
+ *      `'adaptive'`. A future thinking-capable model that *can* be
+ *      disabled is picked up automatically without editing this
+ *      function.
  *   2. Otherwise read the per-call `modelConfiguration[thinkingEnabled]`
  *      the Copilot Chat picker supplies. The dropdown is the single
  *      source of truth; absent the field (e.g. a misbehaving host
@@ -314,7 +331,7 @@ export function getConfiguredThinkingEffort(
 	options?: ModelConfigurationOptions,
 ): ThinkingEffort {
 	const modelDef = findModelById(modelId);
-	if (!modelDef?.thinking.supportsAdaptive) {
+	if (modelDef?.thinking.toggleMode !== 'switchable') {
 		return 'adaptive';
 	}
 	const configured = options?.modelConfiguration?.[THINKING_ENABLED_KEY]

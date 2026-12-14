@@ -4,10 +4,12 @@ import { COPILOT_USAGE_DATA_PART_MIME } from '../consts';
 import { logger } from '../logger';
 import { t } from '../i18n';
 import type {
+	MiniMaxContentBlock,
 	MiniMaxRequest,
 	MiniMaxStreamEvent,
 	MiniMaxThinkingBlock,
 	MiniMaxUsage,
+	StreamCallbacks,
 } from '../types';
 
 /**
@@ -22,6 +24,7 @@ import {
 	hasReplayMarkerMetadata,
 	type ReplayMarkerMetadata,
 } from './replay';
+import { createProviderNotice } from './tools/notices';
 import type { PreparedChatRequest } from './request';
 
 interface ResponseStreamState {
@@ -45,6 +48,17 @@ export interface StreamChatCompletionOptions {
 	setCharsPerToken: (charsPerToken: number) => void;
 	onUsage?: (usage: MiniMaxUsage) => void;
 }
+
+/**
+ * How many extra requests we are willing to spend on `pause_turn`
+ * continuations. Each round is a full API call; the upstream only
+ * pauses when the model hit its server-tool round limit, so a handful
+ * of rounds is plenty and the cap keeps a pathological loop from
+ * burning the user's quota. When the cap is hit (or a `pause_turn`
+ * response carries no content to replay) the turn is reported as
+ * truncated instead of ending silently.
+ */
+const MAX_PAUSE_TURN_CONTINUATIONS = 4;
 
 /**
  * Stream a chat completion from the prepared MiniMax request and dispatch
@@ -81,83 +95,159 @@ export async function streamChatCompletion({
 	}
 
 	const tools = prepared.request.tools;
-	await prepared.client.streamChat(
-		prepared.request.model,
-		prepared.request.messages,
-		{ apiKey, baseUrl: prepared.baseUrl, modelDef: prepared.modelDef },
-		token,
-		prepared.request.system,
-		prepared.request.max_tokens,
-		tools,
-		prepared.request.thinking,
-		prepared.request.temperature,
-		prepared.request.top_p,
-		{
-			onContent: (content: string) => {
-				if (token.isCancellationRequested) return;
-				reportInitialResponseNoticeOnce(progress, state, initialResponseNotice);
-				progress.report(new vscode.LanguageModelTextPart(content));
-			},
 
-			onThinking: (text: string, signature?: string) => {
-				if (token.isCancellationRequested) return;
-				reportInitialResponseNoticeOnce(progress, state, initialResponseNotice);
-				handleThinking(text, signature, state, progress);
-			},
+	// Set when a response ends with `stop_reason: "pause_turn"` (the
+	// model exhausted its server-tool rounds without a final answer).
+	// The docs require appending that response verbatim as an assistant
+	// message and requesting again.
+	let paused = false;
+	let pausedContent: MiniMaxContentBlock[] = [];
+	// Read by `onUsage`: only the first round's prompt matches
+	// `prepared.totalRequestChars`.
+	let round = 0;
 
-			onToolCall: (toolCall: { id: string; name: string; inputJson: string }) => {
-				if (token.isCancellationRequested) return;
-				reportInitialResponseNoticeOnce(progress, state, initialResponseNotice);
-				handleToolCall(toolCall, state, progress);
-			},
-
-			onError: (error: Error) => {
-				// Cancellation is delivered as a stream-level error in
-				// the SDK adapter; treat it as a quiet abort instead of
-				// routing through the user-facing error path (which
-				// would surface a "request failed" toast for what is
-				// really "the user already moved on").
-				if (token.isCancellationRequested) return;
-				// Copilot Chat treats upstream quota / rate-limit errors as its
-				// own "quota exceeded" signal and pops a "reached the limit /
-				// upgrade" modal. MiniMax balance (402) and rate limits (429)
-				// are unrelated to Copilot quota, so surface them as plain
-				// in-chat text instead of throwing an error the host misinterprets.
-				if (
-					error instanceof MiniMaxRequestError &&
-					(error.status === 402 || error.status === 429)
-				) {
-					const userFacing = createUserFacingError(error);
-					progress.report(new vscode.LanguageModelTextPart(userFacing.message));
-					return;
-				}
-				throw createUserFacingError(error);
-			},
-
-			onDone: () => {
-				if (token.isCancellationRequested) return;
-				reportReplayMarkerOnce(prepared, state, progress);
-				finalizeReplayDiagnostics(
-					prepared.trailingToolResultIds,
-					state,
-					prepared.cacheDiagnostics,
-				);
-			},
-
-			onUsage: (usage: MiniMaxUsage) => {
-				if (token.isCancellationRequested) return;
-				const charsPerToken = updateCharsPerToken(
-					prepared.totalRequestChars,
-					usage,
-					getCharsPerToken(),
-				);
-				setCharsPerToken(charsPerToken);
-				prepared.cacheDiagnostics.onUsage(usage, charsPerToken);
-				reportCopilotContextUsage(progress, usage);
-				onUsageExternal?.(usage);
-			},
+	const callbacks: StreamCallbacks = {
+		onContent: (content: string) => {
+			if (token.isCancellationRequested) return;
+			reportInitialResponseNoticeOnce(progress, state, initialResponseNotice);
+			progress.report(new vscode.LanguageModelTextPart(content));
 		},
-	);
+
+		onThinking: (text: string, signature?: string) => {
+			if (token.isCancellationRequested) return;
+			reportInitialResponseNoticeOnce(progress, state, initialResponseNotice);
+			handleThinking(text, signature, state, progress);
+		},
+
+		onToolCall: (toolCall: { id: string; name: string; inputJson: string }) => {
+			if (token.isCancellationRequested) return;
+			reportInitialResponseNoticeOnce(progress, state, initialResponseNotice);
+			handleToolCall(toolCall, state, progress);
+		},
+
+		onServerToolUse: (call) => {
+			if (token.isCancellationRequested) return;
+			// The tool-drift notice must stay ahead of anything we emit
+			// ourselves, including a search marker that arrives before the
+			// first text block.
+			reportInitialResponseNoticeOnce(progress, state, initialResponseNotice);
+			const query = typeof call.input?.query === 'string' ? call.input.query : '';
+			logger.info('[MiniMax server tool]', {
+				name: call.name,
+				query,
+			});
+			progress.report(
+				new vscode.LanguageModelTextPart(
+					createProviderNotice(t('serverTools.searchMarker', query)),
+				),
+			);
+		},
+
+		onError: (error: Error) => {
+			// Cancellation is delivered as a stream-level error in
+			// the SDK adapter; treat it as a quiet abort instead of
+			// routing through the user-facing error path (which
+			// would surface a "request failed" toast for what is
+			// really "the user already moved on").
+			if (token.isCancellationRequested) return;
+			// Copilot Chat treats upstream quota / rate-limit errors as its
+			// own "quota exceeded" signal and pops a "reached the limit /
+			// upgrade" modal. MiniMax balance (402) and rate limits (429)
+			// are unrelated to Copilot quota, so surface them as plain
+			// in-chat text instead of throwing an error the host misinterprets.
+			if (
+				error instanceof MiniMaxRequestError &&
+				(error.status === 402 || error.status === 429)
+			) {
+				const userFacing = createUserFacingError(error);
+				progress.report(new vscode.LanguageModelTextPart(userFacing.message));
+				return;
+			}
+			throw createUserFacingError(error);
+		},
+
+		onDone: () => {
+			// Per response. Everything that must happen exactly once per
+			// user turn (replay marker, cache diagnostics) runs after the
+			// continuation loop, so a `pause_turn` round never locks in a
+			// marker that would miss the later rounds' thinking blocks.
+		},
+
+		onUsage: (usage: MiniMaxUsage) => {
+			if (token.isCancellationRequested) return;
+			// Continuation rounds append the previous response (search
+			// results included) to the prompt, so the prepare-time char
+			// count no longer matches this round's `input_tokens`. Only
+			// round 0 calibrates the ratio; later rounds keep the value.
+			if (round === 0) {
+				setCharsPerToken(
+					updateCharsPerToken(prepared.totalRequestChars, usage, getCharsPerToken()),
+				);
+			}
+			prepared.cacheDiagnostics.onUsage(usage, getCharsPerToken());
+			reportCopilotContextUsage(progress, usage);
+			onUsageExternal?.(usage);
+		},
+
+		onMessageStop: (info) => {
+			if (info.stopReason === 'pause_turn') {
+				paused = true;
+				pausedContent = info.content;
+			}
+		},
+	};
+
+	for (round = 0; ; round += 1) {
+		paused = false;
+		pausedContent = [];
+		await prepared.client.streamChat(
+			prepared.request.model,
+			prepared.request.messages,
+			{ apiKey, baseUrl: prepared.baseUrl, modelDef: prepared.modelDef },
+			token,
+			prepared.request.system,
+			prepared.request.max_tokens,
+			tools,
+			prepared.request.thinking,
+			prepared.request.temperature,
+			prepared.request.top_p,
+			callbacks,
+		);
+
+		if (token.isCancellationRequested) {
+			return;
+		}
+		if (!paused) {
+			break;
+		}
+		if (pausedContent.length === 0 || round >= MAX_PAUSE_TURN_CONTINUATIONS) {
+			// The turn is incomplete: the upstream either stopped without
+			// any content to replay, or we ran out of continuation rounds.
+			// Say so instead of returning a half answer as if it were final.
+			logger.warn('server tools: turn truncated', {
+				round,
+				emptyContent: pausedContent.length === 0,
+			});
+			progress.report(
+				new vscode.LanguageModelTextPart(createProviderNotice(t('serverTools.truncated'))),
+			);
+			break;
+		}
+
+		// Continue the paused turn: the upstream wants the previous
+		// response appended verbatim (thinking blocks with signatures,
+		// `server_tool_use`, `web_search_tool_result`, text) before it
+		// resumes. The blocks are raw upstream objects, so they are cast
+		// onto the local block union rather than re-serialised.
+		logger.info('server tools: continuing a paused turn', { round: round + 1 });
+		prepared.request.messages.push({
+			role: 'assistant',
+			content: pausedContent,
+		});
+	}
+
+	reportReplayMarkerOnce(prepared, state, progress);
+	finalizeReplayDiagnostics(prepared.trailingToolResultIds, state, prepared.cacheDiagnostics);
 }
 
 function reportInitialResponseNoticeOnce(

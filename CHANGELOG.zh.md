@@ -2,6 +2,25 @@
 
 > 英文版见 [CHANGELOG.md](./CHANGELOG.md)。
 
+## 未发布
+
+### 新增 — M Plan 里的 DeepSeek V4.1 Flash
+
+- **新增 picker 条目：`DeepSeek V4.1 Flash`（`DeepSeek-Flash`）。** MiniMax 于 2026-12-13 把自部署的 DeepSeek V4.1 Flash 纳入 M Plan 全档位，走同一套 Anthropic 兼容接口，picker id 为 `DeepSeek-Flash`。已对线上端点实测：1M 上下文（~530K token 的 prompt 成功，~1.1M 返回 HTTP 400）、支持工具调用与图片输入、不支持视频输入，并且**接受** `thinking: { type: "disabled" }`（与 M4 / M3.1-Flash 不同），所以 picker 里同时给出「思考开关」和 `output_config.effort` 深度下拉。价格与 DeepSeek 官方刊例一致，picker 显示高峰时段价（每百万 token ¥2 / ¥8 / ¥0.04，海外 $0.30 / $1.20 / $0.006），tooltip 注明闲时五折。已加入 `minimax.visibleModels` 默认值与 Claude Code 采集白名单。
+
+### 新增 — 服务端联网搜索（默认关闭）
+
+- **`minimax.serverTools.webSearch`（默认 `false`）。** 开启后，Copilot Chat 的主 Agent 请求会声明 MiniMax 服务端工具 `{ type: "web_search_20250305", name: "web_search" }`，模型在 MiniMax 服务端完成搜索并直接作答——不需要 `uvx` MCP 进程，也不需要 `tool_use` / `tool_result` 回传。每次搜索单独计费（¥0.03 / $0.01）。`server_tool_use` 会在对话里显示为 `🔍` 标记并写入输出通道；若响应以 `stop_reason: "pause_turn"` 结束（搜索轮次到上限、尚无最终答案），扩展会把该次 content 原样追加为 assistant 消息再请求一次，最多续跑 4 轮。后台辅助请求（todo tracker、设置解析、终端提示、标题与摘要）不会挂载该工具，非 MiniMax 官方端点与未声明该能力的模型同样不会收到。
+
+### 修复 — 上述两项的 review 意见
+
+- **续跑被截断时会明确提示**：用完续跑上限，或 `pause_turn` 响应没有可回放的 content 时，改为在对话里给出可见提示，不再静默返回半截回答。
+- **每轮状态改为循环结束后统一收尾**：回放标记与缓存诊断原先在第一轮 `pause_turn` 就被锁死，后续轮次的 `thinking` 块与 `signature` 全部丢失；`charsPerToken` 也只在第一轮校准（续跑轮次已追加检索结果，继续用准备阶段的字符数会系统性拉低比值）。
+- **关闭思考时 `minimax.sampling` 的 `temperature` / `topP` 现在生效**：原先的判断是「存在 thinking 对象」而不是 `thinking.type === "adaptive"`。
+- **`package.json` 的 `minimax.claudeCode.allowedModels` 默认值补上 `DeepSeek-Flash`**：此前只改了代码兜底列表，而未改过该设置的用户实际拿到的是 schema 默认值。
+- **思考能力改为两个模式字段**（`toggleMode` / `depthMode`），Claude Code 代理的路由判断改读注册表，不再硬编码模型 id。
+- **`DeepSeek-Flash` 适用 64 MB 多模态请求体上限**；`minimax.serverTools.webSearch` 作用域设为 application。
+
 ## 2.8.0 — 2026-12-04
 
 ### 新增 — MiniMax M4

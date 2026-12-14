@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Added — DeepSeek V4.1 Flash on M Plan
+
+- **New picker entry: `DeepSeek V4.1 Flash` (`DeepSeek-Flash`).** MiniMax added the self-hosted DeepSeek V4.1 Flash to every M Plan tier on 2026-12-13; it is reachable through the same Anthropic-compatible surface, so the picker id is `DeepSeek-Flash`. Verified against the live endpoint: 1M context (a ~530K-token prompt succeeds, ~1.1M returns HTTP 400), tool calling, image input, no video input, and `thinking: { type: "disabled" }` is accepted — unlike M4 / M3.1-Flash — so its picker entry offers **both** the thinking on/off switch and the `output_config.effort` depth dropdown. Pricing follows DeepSeek's own list rate: the picker shows the peak rate (¥2 / ¥8 / ¥0.04 and $0.30 / $1.20 / $0.006 per million tokens) and the tooltip notes that off-peak is half. It is added to `minimax.visibleModels` and to the Claude Code ingester allowlist.
+
+### Added — server-side web search (opt-in)
+
+- **`minimax.serverTools.webSearch` (default `false`).** When on, Copilot Chat's main-agent requests declare MiniMax's server tool `{ type: "web_search_20250305", name: "web_search" }`, so the model searches the web on MiniMax's servers inside the same request — no `uvx` MCP process and no `tool_use` / `tool_result` round-trip. Each search is billed separately (¥0.03 / $0.01). `server_tool_use` blocks are surfaced as an in-chat `🔍` marker plus an output-channel line; a response that ends with `stop_reason: "pause_turn"` (search-round limit reached, no final answer) is continued by appending its content verbatim as an assistant message and requesting again, capped at 4 extra rounds. The tool is never attached to background helper requests (todo tracker, settings resolver, terminal steering, titles, summaries), never sent to a non-MiniMax endpoint, and never sent for a model that does not declare the capability.
+
+### Fixed — review of the two features above
+
+- **A truncated turn is now reported.** Hitting the continuation cap — or a `pause_turn` response with no content to replay — ends the turn with a visible notice instead of silently returning a half answer.
+- **Per-turn state is finalised once, after the continuation loop.** The replay marker and cache diagnostics used to lock in at the first `pause_turn` round and lost the thinking blocks / signatures of every later round. `charsPerToken` is only recalibrated on the first round (later rounds carry the appended search results, which used to skew the ratio).
+- **`minimax.sampling` `temperature` / `topP` now apply when thinking is switched off.** The guard keyed on "a thinking object is present" instead of `thinking.type === "adaptive"`.
+- **`package.json` `minimax.claudeCode.allowedModels` default includes `DeepSeek-Flash`.** Only the in-code fallback had been updated, and that fallback is not what `config.get` returns for users who never touched the setting.
+- **Thinking is modelled as two modes** (`toggleMode` / `depthMode`) instead of two booleans, and the Claude Code proxy reads the routing decision from the registry instead of a hard-coded model id.
+- **`DeepSeek-Flash` gets the 64 MB multimodal request-body cap**, and `minimax.serverTools.webSearch` is scoped to the application.
+
 ## 2.8.0 — 2026-12-04
 
 ### Added — MiniMax M4

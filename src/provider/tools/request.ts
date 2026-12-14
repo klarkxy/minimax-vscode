@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { t } from '../../i18n';
-import type { MiniMaxMessage, MiniMaxTool } from '../../types';
+import type { MiniMaxMessage, MiniMaxRequestTool, MiniMaxServerTool } from '../../types';
 import { convertTools } from '../convert';
 import { DEEPSEEK_TOOLS_LIMIT } from './consts';
 
@@ -8,14 +8,27 @@ export function prepareRequestTools(
 	toolCallingCapability: boolean | number | undefined,
 	options: vscode.ProvideLanguageModelChatResponseOptions,
 	terminalGuidance?: string,
-): MiniMaxTool[] | undefined {
-	const tools = toolCallingCapability ? convertTools(options.tools, terminalGuidance) : undefined;
+	serverTools?: readonly MiniMaxServerTool[],
+): MiniMaxRequestTool[] | undefined {
+	if (!toolCallingCapability) {
+		// No tool calling at all (model without the capability, or an id
+		// that is not in the registry because of a `modelIdOverrides`
+		// remap): drop the client tools *and* the server tools rather
+		// than shipping a request the upstream will reject.
+		return undefined;
+	}
+	const tools = convertTools(options.tools, terminalGuidance);
 	const toolLimit = getToolCallingLimit(toolCallingCapability);
 	const toolsCount = tools?.length ?? 0;
 	if (toolsCount > toolLimit) {
 		throw new Error(t('request.toolsLimitExceeded', toolLimit, toolsCount));
 	}
-	return tools;
+	// Server tools are appended after the client tools: they are executed
+	// upstream, so they neither count against the client-tool limit nor
+	// take the `cache_control` breakpoint (see `isServerToolEntry` in
+	// `types.ts`).
+	const combined: MiniMaxRequestTool[] = [...(tools ?? []), ...(serverTools ?? [])];
+	return combined.length > 0 ? combined : undefined;
 }
 
 export function collectTrailingToolResultIds(
