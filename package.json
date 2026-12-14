@@ -297,12 +297,13 @@
         "minimax.serverTools.webSearch": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "Declare MiniMax's server-side `web_search` tool (`{ \"type\": \"web_search_20250305\", \"name\": \"web_search\" }`) on every chat request. The model runs the search on MiniMax's servers inside the same request — no extra round-trip and no `uvx` MCP process. **Off by default:** each search is billed separately (¥0.03 / $0.01 per call) against your M Plan quota, and the feature is still Beta upstream. See the [Server Tools docs](https://platform.minimax.io/docs/guides/server-tools)."
+          "scope": "application",
+          "markdownDescription": "Declare MiniMax's server-side `web_search` tool (`{ \"type\": \"web_search_20250305\", \"name\": \"web_search\" }`) on Copilot Chat's main agent requests. The model runs the search on MiniMax's servers inside the same request — no extra round-trip and no `uvx` MCP process. **Off by default:** each search is billed separately (¥0.03 / $0.01 per call) against your M Plan quota, and the feature is still Beta upstream. The tool is only sent for models that support it (M4 / M3.1-Flash / DeepSeek V4.1 Flash / M3), only to MiniMax-operated endpoints, and never on background helper requests (todo tracker, settings resolver, terminal steering, titles, summaries). See the [Server Tools docs](https://platform.minimax.io/docs/guides/server-tools)."
         },
         "minimax.sampling": {
           "type": "object",
           "default": {},
-          "markdownDescription": "Per-model sampling overrides. Map a model ID (`MiniMax-M4`, `MiniMax-M3.1-Flash`, `MiniMax-M3`, `MiniMax-M3-Priority`) to a `{ temperature?, topP?, topK?, frequencyPenalty? }` object. Each field is optional; unset fields fall back to the API default. **Ignored when thinking is on** for `temperature` and `topP` (Anthropic's `thinking: { type: 'adaptive' }` constraint forces `temperature: 1` and drops `topP`). Restart the chat session after changing.",
+          "markdownDescription": "Per-model sampling overrides. Map a model ID (`MiniMax-M4`, `MiniMax-M3.1-Flash`, `DeepSeek-Flash`, `MiniMax-M3`, `MiniMax-M3-Priority`) to a `{ temperature?, topP?, topK?, frequencyPenalty? }` object. Each field is optional; unset fields fall back to the API default. **Ignored while thinking is `adaptive`** for `temperature` and `topP` (Anthropic's `thinking: { type: 'adaptive' }` constraint forces `temperature: 1` and drops `topP`); they apply when the model has thinking switched off. Restart the chat session after changing.",
           "additionalProperties": {
             "type": "object",
             "properties": {
@@ -316,7 +317,7 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 1,
-                "markdownDescription": "Overrides `top_p` (nucleus sampling). Ignored when thinking is on."
+                "markdownDescription": "Overrides `top_p` (nucleus sampling). Ignored while thinking is `adaptive`."
               },
               "topK": {
                 "type": "integer",
@@ -399,6 +400,7 @@
           "default": [
             "MiniMax-M4",
             "MiniMax-M3.1-Flash",
+            "DeepSeek-Flash",
             "MiniMax-M3.1-Flash-Preview",
             "MiniMax-M3",
             "MiniMax-M3-Priority",

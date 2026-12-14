@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { MiniMaxMessage, MiniMaxRequestTool } from '../../types';
+import { isServerToolEntry } from '../../types';
 
 export type RequestKind =
 	| 'main-agent'
@@ -48,7 +49,11 @@ export function classifyMiniMaxRequest(input: {
 		latestUserText:
 			(input.inputMessages ? getLatestVscodeUserText(input.inputMessages) : '') ||
 			getLatestMiniMaxUserText(input.request),
-		toolNames: input.request.tools?.map(getMiniMaxToolName) ?? [],
+		// Server tools are declared by the registry / request layer, not by
+		// the host, and they are never the signal that identifies a
+		// request kind — filter them out so `isOnlyTool` and the
+		// "has tools" fallback keep seeing client tools only.
+		toolNames: input.request.tools?.filter((tool) => !isServerToolEntry(tool)).map(getMiniMaxToolName) ?? [],
 	});
 }
 

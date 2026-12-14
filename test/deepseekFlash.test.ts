@@ -4,6 +4,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import { findModelById } from '../src/models/registry.js';
 import {
@@ -14,7 +16,8 @@ import {
 	toChatInfo,
 	type ModelConfigurationOptions,
 } from '../src/provider/models.js';
-import { buildThinkingPayload } from '../src/provider/request.js';
+import { buildThinkingPayload, enforceRequestBodySizeLimit } from '../src/provider/request.js';
+import { MiniMaxClient } from '../src/client/index.js';
 import { DEFAULT_CLAUDE_CODE_ALLOWED_MODELS } from '../src/config.js';
 import { env, mockConfig, resetMockConfig } from './helpers/vscodeMock.js';
 
@@ -41,8 +44,10 @@ test('registry: DeepSeek-Flash is registered with the verified capabilities', ()
 	assert.equal(model.capabilities.imageInput, true);
 	assert.equal(model.capabilities.videoInput, false);
 	assert.equal(model.capabilities.thinking, true);
-	assert.equal(model.thinking.supportsAdaptive, true);
-	assert.equal(model.thinking.supportsEffort, true);
+	assert.equal(model.capabilities.serverTools, true);
+	assert.equal(model.thinking.toggleMode, 'switchable');
+	assert.equal(model.thinking.depthMode, 'effort');
+	assert.equal(model.routedWhenConfigured, true);
 });
 
 test('registry: DeepSeek list price, peak rate, in CNY and USD', () => {
@@ -95,4 +100,84 @@ test('thinking: DeepSeek honours the off switch and still sends effort', () => {
 
 test('Claude Code ingester: DeepSeek-Flash counts towards the dashboard', () => {
 	assert.ok(DEFAULT_CLAUDE_CODE_ALLOWED_MODELS.includes(DEEPSEEK));
+});
+
+test('Claude Code ingester: the package.json default carries DeepSeek-Flash too', () => {
+	// `config.get('claudeCode.allowedModels')` returns the package.json
+	// schema default when the user never touched the setting, so the
+	// in-code fallback list is NOT what the ingester sees in production.
+	// `npm run test:unit` runs from the repository root.
+	const pkg = JSON.parse(
+		readFileSync(resolve(process.cwd(), 'package.json'), 'utf8'),
+	) as {
+		contributes: {
+			configuration: {
+				properties: Record<string, { default?: string[] }>;
+			};
+		};
+	};
+	const schemaDefault =
+		pkg.contributes.configuration.properties['minimax.claudeCode.allowedModels']?.default ?? [];
+	assert.ok(schemaDefault.includes(DEEPSEEK), 'schema default must include DeepSeek-Flash');
+	// The two lists are documented as mirrors of each other.
+	assert.deepEqual([...schemaDefault].sort(), [...DEFAULT_CLAUDE_CODE_ALLOWED_MODELS].sort());
+});
+
+test('sampling: temperature / top_p are sent when thinking is switched off', () => {
+	const model = findModelById(DEEPSEEK)!;
+	const body = new MiniMaxClient().buildRequest(
+		DEEPSEEK,
+		[{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+		undefined,
+		1024,
+		undefined,
+		buildThinkingPayload(model, 'disabled'),
+		undefined,
+		undefined,
+		{ ...model, sampling: { temperature: 0.3, topP: 0.8 } },
+	) as unknown as Record<string, unknown>;
+
+	assert.deepEqual(body.thinking, { type: 'disabled' });
+	assert.equal(body.temperature, 0.3);
+	assert.equal(body.top_p, 0.8);
+});
+
+test('sampling: adaptive thinking drops temperature / top_p', () => {
+	const model = findModelById(DEEPSEEK)!;
+	const body = new MiniMaxClient().buildRequest(
+		DEEPSEEK,
+		[{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+		undefined,
+		1024,
+		undefined,
+		buildThinkingPayload(model, 'adaptive'),
+		1,
+		undefined,
+		{ ...model, sampling: { temperature: 0.3, topP: 0.8, topK: 20 } },
+	) as unknown as Record<string, unknown>;
+
+	assert.deepEqual(body.thinking, { type: 'adaptive' });
+	// Anthropic requires temperature 1 and no top_p while thinking is
+	// adaptive, so neither is sent (the upstream default is 1).
+	assert.equal(body.temperature, undefined);
+	assert.equal(body.top_p, undefined);
+	assert.equal(body.top_k, 20);
+});
+
+test('request body cap: DeepSeek-Flash gets the 64 MB multimodal ceiling', () => {
+	// ~40 MB of inline base64 text stands in for an image-heavy body:
+	// it must pass for a multimodal model and fail for the 32 MB fallback.
+	const converted = {
+		messages: [
+			{
+				role: 'user' as const,
+				content: [{ type: 'text' as const, text: 'x'.repeat(40 * 1024 * 1024) }],
+			},
+		],
+	};
+	assert.doesNotThrow(() => enforceRequestBodySizeLimit(converted, DEEPSEEK));
+	assert.throws(
+		() => enforceRequestBodySizeLimit(converted, 'some-third-party-model'),
+		/over the 32 MB limit/,
+	);
 });

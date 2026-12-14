@@ -30,19 +30,22 @@ import { isMiniMaxModelId, probeExistingProxy, startProxy, type MiniMaxTarget, t
 const TAKEOVER_INTERVAL_MS = 5_000;
 
 /**
- * `DeepSeek-Flash` is served by MiniMax on the M Plan, but its id does
- * not start with `MiniMax`, so the default predicate would hand it to
- * the passthrough upstream — which is exactly right for someone who is
- * really talking to DeepSeek's own API (`deepseek-flash` is DeepSeek's
- * id too). We therefore only route it to MiniMax when the user picked
- * it as one of the routed tier models.
+ * Whether a model id that the default predicate does NOT claim (i.e.
+ * one that does not start with `MiniMax`) should still be routed to
+ * MiniMax. The registry marks such models with `routedWhenConfigured`:
+ * their id is not MiniMax-specific, so a bare request may be aimed at
+ * someone else's API (`deepseek-flash` is DeepSeek's own id too), and we
+ * only claim it when the user explicitly picked it as a routed tier
+ * model.
  *
- * Reads the settings on every call: the proxy is not restarted when a
- * tier model changes, so a captured value would go stale.
+ * Reads the registry and the settings on every call: the proxy is not
+ * restarted when a tier model changes, so a captured value would go
+ * stale.
  */
 export function isConfiguredRoutedModel(model: string): boolean {
 	const trimmed = model.trim().toLowerCase();
-	if (trimmed !== 'deepseek-flash') {
+	const def = getModels().find((candidate) => candidate.id.toLowerCase() === trimmed);
+	if (!def?.routedWhenConfigured) {
 		return false;
 	}
 	const { models } = getClaudeCodeRoutingConfig();
@@ -181,8 +184,8 @@ export class ClaudeCodeBridge implements vscode.Disposable {
 				resolveForcedThinking: (apiModelId) => {
 					const def = findModelById(apiModelId);
 					return def?.capabilities.thinking === true
-						&& def.thinking.supportsAdaptive !== true
-						&& def.thinking.supportsEffort === true;
+						&& def.thinking.toggleMode === 'always-on'
+						&& def.thinking.depthMode === 'effort';
 				},
 				logger,
 			});

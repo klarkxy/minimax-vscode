@@ -11,11 +11,20 @@ type LanguageModelChatRequestMessagePart =
  * turn so the warning is visible to the user too.
  */
 export function createToolDriftNotice(): string {
+	return createProviderNotice(t('notice.toolDrift'));
+}
+
+/**
+ * Wrap a provider-emitted note in the sentinel markers, so it is visible
+ * to the user in the chat but stripped from the history we send back on
+ * the next turn (see `filterProviderNotices`).
+ */
+export function createProviderNotice(text: string): string {
 	return [
 		'',
 		TOOL_DRIFT_NOTICE_START,
 		'',
-		createBlockquote(t('notice.toolDrift')),
+		createBlockquote(text),
 		'',
 		TOOL_DRIFT_NOTICE_END,
 		'',

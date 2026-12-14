@@ -26,11 +26,13 @@ const zh: Translations = {
 	'model.DeepSeek-Flash.detail': 'M Plan 内的 DeepSeek V4.1 Flash：1M 上下文、思考可开关、闲时五折',
 	// Server tools (MiniMax-hosted web_search)
 	'serverTools.searchMarker': '🔍 搜索：{0}',
+	'serverTools.truncated':
+		'⚠️ 联网搜索轮次已达上限，本次回答可能不完整。可以让模型继续，或缩小问题范围后重试。',
 	// Thinking mode — dropdown labels (rendered in Copilot Chat model picker)
 	'thinking.on': '开启',
 	'thinking.off': '关闭',
-	'thinking.on.desc': '模型输出 typed thinking 推理轨迹（默认）。temperature 强制为 1、禁 top_p。',
-	'thinking.off.desc': '关闭 typed thinking 内容块（仅 M3 受控）。temperature / topP 可用用户设置的采样值。',
+	'thinking.on.desc': '模型输出 typed thinking 推理轨迹（默认）。思考开启时 temperature 强制为 1、禁 top_p。',
+	'thinking.off.desc': '关闭 typed thinking 内容块（M3 与 DeepSeek V4.1 Flash 支持；M4 / M3.1-Flash 不支持）。关闭后 `minimax.sampling` 的 temperature / topP 生效。',
 	// Thinking depth — M3.1-Flash dropdown (output_config.effort)
 	'reasoningEffort.low': '低',
 	'reasoningEffort.low.desc': '思考最浅：响应最快、输出 token 最少。',
@@ -292,13 +294,15 @@ const en: Translations = {
 	'model.DeepSeek-Flash.detail': 'DeepSeek V4.1 Flash on M Plan: 1M context, thinking can be turned off, half price off-peak',
 	// Server tools (MiniMax-hosted web_search)
 	'serverTools.searchMarker': '🔍 Searched: {0}',
+	'serverTools.truncated':
+		'⚠️ The server-side search round limit was reached, so this answer may be incomplete. Ask the model to continue, or narrow the question and retry.',
 	// Thinking mode — toggle / status labels
 	'thinking.on': 'On',
 	'thinking.off': 'Off',
 	'thinking.on.desc':
 		'Model emits a typed thinking block (default). Forces temperature=1, drops top_p per Anthropic constraint.',
 	'thinking.off.desc':
-		'Turns off the typed thinking block (M3 only — M2.x ignores this). User sampling temperature/topP take effect.',
+		'Turns off the typed thinking block (M3 and DeepSeek V4.1 Flash; M4 / M3.1-Flash always think). `minimax.sampling` temperature/topP then take effect.',
 	// Thinking depth — M3.1-Flash dropdown (output_config.effort)
 	'reasoningEffort.low': 'Low',
 	'reasoningEffort.low.desc': 'Shallowest thinking: fastest responses, fewest output tokens.',

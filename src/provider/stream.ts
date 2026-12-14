@@ -24,6 +24,7 @@ import {
 	hasReplayMarkerMetadata,
 	type ReplayMarkerMetadata,
 } from './replay';
+import { createProviderNotice } from './tools/notices';
 import type { PreparedChatRequest } from './request';
 
 interface ResponseStreamState {
@@ -53,7 +54,9 @@ export interface StreamChatCompletionOptions {
  * continuations. Each round is a full API call; the upstream only
  * pauses when the model hit its server-tool round limit, so a handful
  * of rounds is plenty and the cap keeps a pathological loop from
- * burning the user's quota.
+ * burning the user's quota. When the cap is hit (or a `pause_turn`
+ * response carries no content to replay) the turn is reported as
+ * truncated instead of ending silently.
  */
 const MAX_PAUSE_TURN_CONTINUATIONS = 4;
 
@@ -97,7 +100,11 @@ export async function streamChatCompletion({
 	// model exhausted its server-tool rounds without a final answer).
 	// The docs require appending that response verbatim as an assistant
 	// message and requesting again.
-	let pausedContent: MiniMaxContentBlock[] | undefined;
+	let paused = false;
+	let pausedContent: MiniMaxContentBlock[] = [];
+	// Read by `onUsage`: only the first round's prompt matches
+	// `prepared.totalRequestChars`.
+	let round = 0;
 
 	const callbacks: StreamCallbacks = {
 		onContent: (content: string) => {
@@ -120,13 +127,19 @@ export async function streamChatCompletion({
 
 		onServerToolUse: (call) => {
 			if (token.isCancellationRequested) return;
+			// The tool-drift notice must stay ahead of anything we emit
+			// ourselves, including a search marker that arrives before the
+			// first text block.
+			reportInitialResponseNoticeOnce(progress, state, initialResponseNotice);
 			const query = typeof call.input?.query === 'string' ? call.input.query : '';
 			logger.info('[MiniMax server tool]', {
 				name: call.name,
 				query,
 			});
 			progress.report(
-				new vscode.LanguageModelTextPart(`\n\n${t('serverTools.searchMarker', query)}\n\n`),
+				new vscode.LanguageModelTextPart(
+					createProviderNotice(t('serverTools.searchMarker', query)),
+				),
 			);
 		},
 
@@ -154,37 +167,39 @@ export async function streamChatCompletion({
 		},
 
 		onDone: () => {
-			if (token.isCancellationRequested) return;
-			reportReplayMarkerOnce(prepared, state, progress);
-			finalizeReplayDiagnostics(
-				prepared.trailingToolResultIds,
-				state,
-				prepared.cacheDiagnostics,
-			);
+			// Per response. Everything that must happen exactly once per
+			// user turn (replay marker, cache diagnostics) runs after the
+			// continuation loop, so a `pause_turn` round never locks in a
+			// marker that would miss the later rounds' thinking blocks.
 		},
 
 		onUsage: (usage: MiniMaxUsage) => {
 			if (token.isCancellationRequested) return;
-			const charsPerToken = updateCharsPerToken(
-				prepared.totalRequestChars,
-				usage,
-				getCharsPerToken(),
-			);
-			setCharsPerToken(charsPerToken);
-			prepared.cacheDiagnostics.onUsage(usage, charsPerToken);
+			// Continuation rounds append the previous response (search
+			// results included) to the prompt, so the prepare-time char
+			// count no longer matches this round's `input_tokens`. Only
+			// round 0 calibrates the ratio; later rounds keep the value.
+			if (round === 0) {
+				setCharsPerToken(
+					updateCharsPerToken(prepared.totalRequestChars, usage, getCharsPerToken()),
+				);
+			}
+			prepared.cacheDiagnostics.onUsage(usage, getCharsPerToken());
 			reportCopilotContextUsage(progress, usage);
 			onUsageExternal?.(usage);
 		},
 
 		onMessageStop: (info) => {
-			if (info.stopReason === 'pause_turn' && info.content.length > 0) {
+			if (info.stopReason === 'pause_turn') {
+				paused = true;
 				pausedContent = info.content;
 			}
 		},
 	};
 
-	for (let round = 0; ; round += 1) {
-		pausedContent = undefined;
+	for (round = 0; ; round += 1) {
+		paused = false;
+		pausedContent = [];
 		await prepared.client.streamChat(
 			prepared.request.model,
 			prepared.request.messages,
@@ -199,14 +214,24 @@ export async function streamChatCompletion({
 			callbacks,
 		);
 
-		if (!pausedContent || token.isCancellationRequested) {
+		if (token.isCancellationRequested) {
 			return;
 		}
-		if (round >= MAX_PAUSE_TURN_CONTINUATIONS) {
-			logger.warn('server tools: pause_turn continuation limit reached', {
-				rounds: round,
+		if (!paused) {
+			break;
+		}
+		if (pausedContent.length === 0 || round >= MAX_PAUSE_TURN_CONTINUATIONS) {
+			// The turn is incomplete: the upstream either stopped without
+			// any content to replay, or we ran out of continuation rounds.
+			// Say so instead of returning a half answer as if it were final.
+			logger.warn('server tools: turn truncated', {
+				round,
+				emptyContent: pausedContent.length === 0,
 			});
-			return;
+			progress.report(
+				new vscode.LanguageModelTextPart(createProviderNotice(t('serverTools.truncated'))),
+			);
+			break;
 		}
 
 		// Continue the paused turn: the upstream wants the previous
@@ -220,6 +245,9 @@ export async function streamChatCompletion({
 			content: pausedContent,
 		});
 	}
+
+	reportReplayMarkerOnce(prepared, state, progress);
+	finalizeReplayDiagnostics(prepared.trailingToolResultIds, state, prepared.cacheDiagnostics);
 }
 
 function reportInitialResponseNoticeOnce(

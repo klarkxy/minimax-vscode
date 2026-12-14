@@ -48,6 +48,16 @@ export const PLATFORM_HOST_CHINA = 'api.minimaxi.com' as const;
 export const DEFAULT_PLATFORM_HOST = PLATFORM_HOST_CHINA;
 
 /**
+ * `api.minimax.cn` fronts the same China service as
+ * `api.minimaxi.com` and is the host the M Plan docs hand out. It is
+ * deliberately NOT part of `resolvePlatformHost` (that one drives
+ * dashboard plan fetches and platform links, which are documented
+ * against the two canonical hosts); it only widens the admission
+ * check for MiniMax-only request features such as server tools.
+ */
+export const PLATFORM_HOST_CHINA_ALIAS = 'api.minimax.cn' as const;
+
+/**
  * The two *platform* (user-facing) hostnames — the ones the user
  * actually visits to buy API keys or check the Token Plan. Note the
  * `platform.` prefix; do NOT confuse with the `api.` prefix used by
@@ -110,6 +120,31 @@ export function resolvePlatformHost(apiBaseUrl: string | undefined | null): Plat
 		return PLATFORM_HOST_CHINA;
 	}
 	return null;
+}
+
+/**
+ * Whether `apiBaseUrl` points at a MiniMax-operated API host. Used to
+ * gate MiniMax-only request features (server tools) so a third-party
+ * Anthropic-compatible proxy — which does not know
+ * `web_search_20250305` and would answer HTTP 400 — never receives
+ * them. Same hardened URL parsing as `resolvePlatformHost`, plus the
+ * `api.minimax.cn` alias.
+ */
+export function isOfficialMiniMaxEndpoint(apiBaseUrl: string | undefined | null): boolean {
+	if (typeof apiBaseUrl !== 'string' || apiBaseUrl.length === 0) {
+		return false;
+	}
+	let hostname: string;
+	try {
+		hostname = new URL(apiBaseUrl).hostname.toLowerCase();
+	} catch {
+		return false;
+	}
+	return (
+		hostname === PLATFORM_HOST_GLOBAL ||
+		hostname === PLATFORM_HOST_CHINA ||
+		hostname === PLATFORM_HOST_CHINA_ALIAS
+	);
 }
 
 /**

@@ -244,7 +244,15 @@ export function pickPricingTable(baseUrl: string): Record<PricingKey, ModelPrici
  * window with flat per-token pricing (no >512K tier), so the picker
  * advertises the full 1M. Thinking is always on (`disabled` returns
  * 400) and its depth rides on `output_config.effort` — the same shape
- * as M3.1-Flash, so both share the `thinking.supportsEffort` branch.
+ * as M3.1-Flash, so both declare `toggleMode: 'always-on'` with
+ * `depthMode: 'effort'`.
+ *
+ * Note on DeepSeek-Flash: MiniMax hosts DeepSeek V4.1 Flash on M Plan
+ * (all tiers). Verified against the live endpoint: 1M context (a
+ * ~530K-token prompt succeeds, ~1.1M returns 400), tool calling,
+ * image input, no video, and `thinking: { type: "disabled" }` is
+ * accepted — so it is the one model that is both `switchable` and
+ * exposes the effort scale.
  */
 type ModelTemplate = Omit<ModelDefinition, 'pricing'> & { pricingKey: PricingKey };
 
@@ -268,11 +276,11 @@ const MODEL_TEMPLATES: ModelTemplate[] = [
 			imageInput: true,
 			videoInput: true,
 			thinking: true,
+			serverTools: true,
 		},
 		thinking: {
-			supportsBudget: false,
-			supportsAdaptive: false,
-			supportsEffort: true,
+			toggleMode: 'always-on',
+			depthMode: 'effort',
 		},
 		pricingKey: 'm4',
 		priceCategory: 'very_high',
@@ -321,10 +329,11 @@ const MODEL_TEMPLATES: ModelTemplate[] = [
 			imageInput: true,
 			videoInput: true,
 			thinking: true,
+			serverTools: true,
 		},
 		thinking: {
-			supportsBudget: false,
-			supportsAdaptive: true,
+			toggleMode: 'switchable',
+			depthMode: 'none',
 		},
 		pricingKey: 'm3',
 		priceCategory: 'medium',
@@ -347,10 +356,11 @@ const MODEL_TEMPLATES: ModelTemplate[] = [
 			imageInput: true,
 			videoInput: true,
 			thinking: true,
+			serverTools: true,
 		},
 		thinking: {
-			supportsBudget: false,
-			supportsAdaptive: true,
+			toggleMode: 'switchable',
+			depthMode: 'none',
 		},
 		pricingKey: 'm3Priority',
 		priceCategory: 'high',
@@ -382,11 +392,11 @@ const MODEL_TEMPLATES: ModelTemplate[] = [
 			imageInput: true,
 			videoInput: true,
 			thinking: true,
+			serverTools: true,
 		},
 		thinking: {
-			supportsBudget: false,
-			supportsAdaptive: false,
-			supportsEffort: true,
+			toggleMode: 'always-on',
+			depthMode: 'effort',
 		},
 		pricingKey: 'm31Flash',
 		priceCategory: 'low',
@@ -409,15 +419,20 @@ const MODEL_TEMPLATES: ModelTemplate[] = [
 			imageInput: true,
 			videoInput: false,
 			thinking: true,
+			// Verified against the live endpoint: `web_search` works on
+			// DeepSeek-Flash, M4, M3.1-Flash and M3.
+			serverTools: true,
 		},
 		// Unlike M4 / M3.1-Flash, `thinking: { type: "disabled" }` is
 		// accepted here, so the picker gets both the on/off switch and
 		// the `output_config.effort` depth dropdown.
 		thinking: {
-			supportsBudget: false,
-			supportsAdaptive: true,
-			supportsEffort: true,
+			toggleMode: 'switchable',
+			depthMode: 'effort',
 		},
+		// The id does not start with `MiniMax-`, so the Claude Code proxy
+		// only claims it when a tier model was explicitly set to it.
+		routedWhenConfigured: true,
 		pricingKey: 'deepseekFlash',
 		priceCategory: 'low',
 	},

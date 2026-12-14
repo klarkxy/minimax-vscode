@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { AuthManager } from '../auth';
 import { MiniMaxClient } from '../client';
 import { resolveApiModelId, getMaxTokens, getServerWebSearchEnabled } from '../config';
-import { CONFIG_SECTION, SERVER_WEB_SEARCH_TOOL } from '../consts';
+import { CONFIG_SECTION, SERVER_WEB_SEARCH_TOOL, isOfficialMiniMaxEndpoint } from '../consts';
 import { t } from '../i18n';
 import { findModelById } from '../models/registry';
 import type { ConvertedConversation, MiniMaxRequest, MiniMaxServerTool, ReasoningEffort } from '../types';
@@ -44,13 +44,14 @@ export interface PreparedChatRequest {
 	isThinkingModel: boolean;
 	/**
 	 * The thinking effort the user has asked for. `adaptive` keeps
-	 * thinking on; `disabled` (M3 only) turns it off. The
-	 * `isThinkingModel` field reflects the model's capability, not
-	 * the user's choice — they diverge when M3 is in disabled mode.
+	 * thinking on; `disabled` turns it off (only on `switchable`
+	 * models: M3 and DeepSeek V4.1 Flash). The `isThinkingModel` field
+	 * reflects the model's capability, not the user's choice — they
+	 * diverge when a switchable model is in disabled mode.
 	 */
 	thinkingEffort: 'adaptive' | 'disabled';
 	/** `output_config.effort` sent to models with
-	 *  `thinking.supportsEffort` (M3.1-Flash); `undefined` elsewhere. */
+	 *  `thinking.depthMode === 'effort'`; `undefined` elsewhere. */
 	reasoningEffort?: ReasoningEffort;
 	totalRequestChars: number;
 	trailingToolResultIds: string[];
@@ -69,6 +70,14 @@ export interface PrepareChatRequestOptions {
 	options: vscode.ProvideLanguageModelChatResponseOptions;
 	token: vscode.CancellationToken;
 	cacheDiagnostics: CacheDiagnosticsRecorder;
+	/**
+	 * Classification of the host request, already computed by the
+	 * provider. Server tools are only attached to `main-agent`
+	 * requests — background helper flows (todo tracker, settings
+	 * resolver, terminal steering, titles / summaries) must never pay
+	 * for a search.
+	 */
+	hostRequestKind?: RequestKind;
 }
 
 export async function prepareChatRequest({
@@ -80,6 +89,7 @@ export async function prepareChatRequest({
 	options,
 	token,
 	cacheDiagnostics,
+	hostRequestKind,
 }: PrepareChatRequestOptions): Promise<PreparedChatRequest> {
 	const apiKey = await authManager.getApiKey();
 	if (!apiKey) {
@@ -149,7 +159,7 @@ export async function prepareChatRequest({
 		modelDef?.capabilities.toolCalling,
 		options,
 		terminalGuidance,
-		getServerWebSearchEnabled() ? [SERVER_WEB_SEARCH_TOOL] : undefined,
+		resolveServerTools({ hostRequestKind, modelDef, baseUrl }),
 	);
 
 	const totalRequestChars = countMessageChars(converted);
@@ -391,10 +401,13 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * sending any of those is what triggered the gateway's 404 page.
  *
  * Practical implications:
- *   - M3 (the only model with a native `thinking` content block) gets
- *     `adaptive` so the model itself picks the right reasoning depth.
- *   - M2.x does not declare a `thinking` content block at all, so we
- *     never emit the field; its reasoning arrives embedded as
+ *   - `switchable` models (M3, DeepSeek V4.1 Flash) get whatever the
+ *     picker dropdown says, including `disabled`.
+ *   - `always-on` models (M4 / M3.1-Flash) answer `disabled` with HTTP
+ *     400, so they always get `adaptive`; depth goes via
+ *     `output_config.effort`.
+ *   - `none` models do not declare a `thinking` content block at all,
+ *     so we never emit the field; their reasoning arrives embedded as
  *     `<think>…</think>` inside the text content.
  */
 export function buildThinkingPayload(
@@ -404,20 +417,58 @@ export function buildThinkingPayload(
 	if (!modelDef?.capabilities.thinking) {
 		return undefined;
 	}
-	// Models that honour the binary switch (M3, DeepSeek V4.1 Flash) get
-	// whatever the picker dropdown says.
-	if (modelDef.thinking.supportsAdaptive) {
+	if (modelDef.thinking.toggleMode === 'switchable') {
 		return { type: effort };
 	}
-	// M4 / M3.1-Flash always think and answer `disabled` with HTTP 400,
-	// so they always get `adaptive`; depth goes via `output_config`.
-	if (modelDef.thinking.supportsEffort) {
+	if (modelDef.thinking.toggleMode === 'always-on') {
 		return { type: 'adaptive' };
 	}
-	// M2.x series: the gateway has no typed `thinking` field, so we
-	// omit the block entirely. The reasoning text still arrives
-	// embedded in the content (the prompt cache pipeline handles it).
 	return undefined;
+}
+
+/**
+ * Decide whether MiniMax's server tools (`web_search`) may be declared
+ * on this request. Every guard has to pass:
+ *
+ *  1. `minimax.serverTools.webSearch` is on (opt-in; each search is
+ *     billed separately).
+ *  2. The endpoint is a MiniMax-operated host — a third-party
+ *     Anthropic-compatible proxy does not know
+ *     `web_search_20250305` and would answer HTTP 400.
+ *  3. The registry says the model supports server tools.
+ *  4. The request is the user-facing agent turn. Background helper
+ *     flows (todo tracker, settings resolver, terminal steering,
+ *     titles / summaries) must never trigger a billed search.
+ *
+ * Exported for unit tests.
+ */
+export function resolveServerTools(input: {
+	hostRequestKind?: RequestKind;
+	modelDef: ReturnType<typeof findModelById>;
+	baseUrl: string;
+}): MiniMaxServerTool[] | undefined {
+	if (!getServerWebSearchEnabled()) {
+		return undefined;
+	}
+	if (!isOfficialMiniMaxEndpoint(input.baseUrl)) {
+		logger.warn('server tools: skipped, baseUrl is not a MiniMax host', {
+			baseUrl: input.baseUrl,
+		});
+		return undefined;
+	}
+	if (input.modelDef?.capabilities.serverTools !== true) {
+		logger.debug('server tools: skipped, model has no server-tool capability', {
+			model: input.modelDef?.id,
+		});
+		return undefined;
+	}
+	if (input.hostRequestKind !== 'main-agent') {
+		logger.debug('server tools: skipped, not a main-agent request', {
+			requestKind: input.hostRequestKind,
+		});
+		return undefined;
+	}
+	return [SERVER_WEB_SEARCH_TOOL];
 }
 
 /**
@@ -637,6 +688,8 @@ function MAX_REQUEST_BODY_BYTES_FOR_MODEL(modelId: string): number {
 		modelId === 'MiniMax-M4' ||
 		modelId === 'MiniMax-M3' ||
 		modelId === 'MiniMax-M3.1-Flash' ||
+		// DeepSeek V4.1 Flash on M Plan: native image input, verified.
+		modelId === 'DeepSeek-Flash' ||
 		// Retired upstream, but still reachable through
 		// `minimax.modelIdOverrides` for users pointing at a proxy.
 		modelId === 'MiniMax-M2.7' ||

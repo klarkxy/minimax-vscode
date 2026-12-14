@@ -10,9 +10,11 @@ import type {
 	MiniMaxUsage,
 	StreamCallbacks,
 } from '../types';
+import { isServerToolEntry } from '../types';
 import { createHttpError, normalizeRequestError } from './error';
 
 export { MiniMaxRequestError } from './error';
+export { isServerToolEntry };
 
 export interface ChatOptions {
 	apiKey?: string;
@@ -163,10 +165,12 @@ export function enforceCacheControlBudget(
 }
 
 /**
- * Wire the per-model `sampling` block into the request body, but only
- * when thinking is off (the Anthropic `thinking` constraint overrides
- * `temperature` and `top_p` when it's on). Always respects
- * `topK` and `frequencyPenalty` — those are not constrained by thinking.
+ * Wire the per-model `sampling` block into the request body. The
+ * Anthropic constraint only applies to `thinking: { type: "adaptive" }`
+ * (temperature must be 1, `top_p` must be unset); with
+ * `thinking: { type: "disabled" }` — or no thinking field at all — the
+ * configured values are sent. `topK` and `frequencyPenalty` are never
+ * constrained.
  */
 function applyPerModelSampling(
 	params: Record<string, unknown>,
@@ -177,7 +181,7 @@ function applyPerModelSampling(
 	if (!sampling) {
 		return;
 	}
-	if (thinking) {
+	if (thinking?.type === 'adaptive') {
 		// Thinking on: Anthropic's constraint wins, so we only forward
 		// the fields that aren't constrained (topK, frequencyPenalty).
 		if (typeof sampling.topK === 'number') {
@@ -263,22 +267,6 @@ function applyExtraParams(
 		}
 		params[key] = value;
 	}
-}
-
-/**
- * Server tools (`{ type: "web_search_20250305", name: "web_search" }`)
- * are declared by a versioned `type` and carry no `input_schema`.
- * Client tools never carry a `type`, so a string `type` is the
- * discriminator. Server tools must not receive a `cache_control`
- * breakpoint — the upstream rejects unknown fields on them, and the
- * breakpoint is only useful on the client-tool prefix anyway.
- */
-export function isServerToolEntry(tool: unknown): boolean {
-	return (
-		!!tool &&
-		typeof tool === 'object' &&
-		typeof (tool as { type?: unknown }).type === 'string'
-	);
 }
 
 /**
@@ -400,10 +388,12 @@ export class MiniMaxClient {
 		// would otherwise push us past Anthropic's 4-breakpoint cap.
 		attachCacheControlBreakpoints(params);
 		if (thinking) {
-			// Note: Anthropic's thinking constraint is that temperature must be 1
-			// (the default) and top_p must be unset. We respect that here.
 			params.thinking = thinking;
-		} else {
+		}
+		// Anthropic's thinking constraint (temperature must be 1, `top_p`
+		// must be unset) only applies to `adaptive`. With `disabled` —
+		// or no thinking field — the caller's sampling values are sent.
+		if (thinking?.type !== 'adaptive') {
 			if (typeof temperature === 'number') {
 				params.temperature = temperature;
 			}
@@ -535,7 +525,7 @@ export class MiniMaxClient {
 		if (thinking) {
 			request.thinking = thinking;
 		}
-		if (!thinking) {
+		if (!thinking || thinking.type !== 'adaptive') {
 			if (typeof temperature === 'number') {
 				request.temperature = temperature;
 			}

@@ -262,6 +262,7 @@ export class MiniMaxChatProvider
 				options,
 				token,
 				cacheDiagnostics: this.cacheDiagnostics,
+				hostRequestKind: requestKind,
 			});
 
 			return await streamChatCompletion({
