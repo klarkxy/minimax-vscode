@@ -2,7 +2,7 @@
 
 > 英文版见 [CHANGELOG.md](./CHANGELOG.md)。
 
-## 未发布
+## 2.9.0 — 2026-12-14
 
 ### 新增 — M Plan 里的 DeepSeek V4.1 Flash
 
